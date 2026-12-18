@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1
+
+- Rayon séparé pour les concerts (50 km par défaut) : les salles de Lyon entrent
+  dans la recherche sans élargir le reste de l'agenda.
+- Titres JamBase « Artiste at Salle » raccourcis en « Artiste ».
+
 ## 0.3.0
 
 - **Fiches d'artistes** pour les concerts et spectacles : photo et extraits de 30 s

@@ -533,7 +533,7 @@ def src_ticketmaster(cfg, lat, lon, start, stop) -> list:
     """Ticketmaster Discovery API (clé gratuite sur developer.ticketmaster.com)."""
     key = cfg.get("ticketmaster_api_key") or ""
     params = {
-        "apikey": key, "latlong": f"{lat:.5f},{lon:.5f}", "radius": str(int(cfg["rayon_km"])), "unit": "km",
+        "apikey": key, "latlong": f"{lat:.5f},{lon:.5f}", "radius": str(int(cfg.get("rayon_concerts_km") or cfg["rayon_km"])), "unit": "km",
         "locale": "*", "size": "200", "sort": "date,asc",
         "startDateTime": f"{start:%Y-%m-%d}T00:00:00Z", "endDateTime": f"{stop:%Y-%m-%d}T23:59:59Z",
     }
@@ -606,7 +606,7 @@ def src_jambase(cfg, lat, lon, start, stop) -> list:
     """JamBase Data API (concerts et festivals ; offre Developer gratuite, usage personnel)."""
     key = cfg.get("jambase_api_key") or ""
     params = {
-        "geoLatitude": f"{lat:.5f}", "geoLongitude": f"{lon:.5f}", "geoRadiusAmount": str(int(cfg["rayon_km"])),
+        "geoLatitude": f"{lat:.5f}", "geoLongitude": f"{lon:.5f}", "geoRadiusAmount": str(int(cfg.get("rayon_concerts_km") or cfg["rayon_km"])),
         "geoRadiusUnits": "km", "eventDateFrom": f"{start:%Y-%m-%d}",
         "eventDateTo": f"{min(stop, start + dt.timedelta(days=180)):%Y-%m-%d}", "perPage": "100",
     }
@@ -637,7 +637,10 @@ def src_jambase(cfg, lat, lon, start, stop) -> list:
             else:
                 item_start, item_end, all_day = d1, d2, True
             offer = next((o for o in ev.get("offers") or [] if o.get("url")), {})
-            item = make_event("JamBase", ev.get("name") or "", item_start, item_end, all_day, loc.get("name") or "",
+            name = ev.get("name") or ""
+            if loc.get("name") and name.endswith(f" at {loc['name']}"):
+                name = name[: -len(f" at {loc['name']}")]  # « Artiste at Salle » → « Artiste »
+            item = make_event("JamBase", name, item_start, item_end, all_day, loc.get("name") or "",
                               commune, ev.get("url") or "", "", vlat, vlon, ev.get("identifier") or "")
             artistes, genres = [], []
             for pf in sorted(ev.get("performer") or [], key=lambda p: p.get("x-performanceRank") or 99)[:5]:
@@ -677,37 +680,40 @@ def norm_words(s: str) -> str:
     return " ".join(re.findall(r"[a-z0-9]+", s))
 
 
+WIKI_PAUSE = {"jusqu_a": 0.0}
+
+
 def wikipedia_summary(name: str) -> dict | None:
-    """Résumé Wikipédia d'un artiste ; None si Wikipédia n'a pas répondu (à réessayer)."""
-    data = None
-    for title in (name, f"{name} (groupe)", f"{name} (chanteur)", f"{name} (chanteuse)", f"{name} (musicien)",
-                  f"{name} (rappeur)"):
-        url = "https://fr.wikipedia.org/api/rest_v1/page/summary/" + urllib.parse.quote(title.replace(" ", "_"))
-        try:
-            try:
-                got = http_json(url, timeout=15)
-            except urllib.error.HTTPError as err:
-                if err.code != 429:
-                    raise
-                time.sleep(3)  # Wikipédia limite le débit : une seconde chance
-                got = http_json(url, timeout=15)
-        except urllib.error.HTTPError as err:
-            if err.code == 404:
-                continue
-            log(f"Wikipédia : {err} pour {title}")
-            return None
-        except Exception:
-            return None
-        if got and got.get("type") == "standard" and MUSIC_WORDS.search(
-                f"{got.get('description') or ''} {got.get('extract') or ''}"):
-            data = got
-            break
-    if not data:
-        return {}
-    return {"bio": (data.get("extract") or "")[:900],
-            "wikipedia": ((data.get("content_urls") or {}).get("desktop") or {}).get("page", ""),
-            "photo_wiki": (data.get("originalimage") or data.get("thumbnail") or {}).get("source", ""),
-            "description": data.get("description") or ""}
+    """Résumé Wikipédia d'un artiste (une seule requête de recherche).
+
+    Renvoie None si Wikipédia n'a pas répondu ou limite le débit (à réessayer plus tard).
+    """
+    if time.time() < WIKI_PAUSE["jusqu_a"]:
+        return None
+    params = {"action": "query", "format": "json", "formatversion": "2", "generator": "search",
+              "gsrsearch": name, "gsrlimit": "4", "prop": "extracts|pageimages|description|info",
+              "exintro": "1", "explaintext": "1", "exsentences": "4", "piprop": "original", "inprop": "url",
+              "redirects": "1"}
+    try:
+        data = http_json("https://fr.wikipedia.org/w/api.php?" + urllib.parse.urlencode(params), timeout=15)
+    except urllib.error.HTTPError as err:
+        if err.code == 429:
+            WIKI_PAUSE["jusqu_a"] = time.time() + 900  # pause de 15 min
+            log("Wikipédia limite le débit : fiches complétées plus tard")
+        return None
+    except Exception:
+        return None
+    time.sleep(1)  # politesse envers Wikipédia
+    want = norm_words(name)
+    pages = sorted(((data or {}).get("query") or {}).get("pages") or [], key=lambda p: p.get("index", 99))
+    for pg in pages:
+        title = norm_words(re.sub(r"\s*\(.*\)$", "", pg.get("title") or ""))
+        desc = f"{pg.get('description') or ''} {pg.get('extract') or ''}"
+        if title == want and MUSIC_WORDS.search(desc):
+            return {"bio": (pg.get("extract") or "")[:900], "wikipedia": pg.get("fullurl") or "",
+                    "photo_wiki": (pg.get("original") or {}).get("source", ""),
+                    "description": pg.get("description") or ""}
+    return {}
 
 
 def deezer_artist(name: str, title_norm: str | None = None) -> dict:
@@ -737,10 +743,13 @@ def deezer_top(artist_id: int) -> list:
              "lien": t.get("link")} for t in (tr or {}).get("data") or [] if t.get("preview")]
 
 
-def enrich_artists(events: list, cfg: dict) -> None:
-    """Complète les concerts et spectacles avec une fiche artiste (cache 30 jours)."""
+def enrich_artists(events: list, cfg: dict, cache_only: bool = False) -> int:
+    """Complète les concerts et spectacles avec une fiche artiste (cache 30 jours).
+
+    Renvoie le nombre de recherches faites (0 si tout venait du cache).
+    """
     if not cfg.get("fiches_artistes", True):
-        return
+        return 0
     cache = read_json(ARTISTES_FILE, {})
     now = time.time()
     lookups = 0
@@ -758,7 +767,7 @@ def enrich_artists(events: list, cfg: dict) -> None:
             key = ("?" if guess else "") + norm_title(name)
             hit = cache.get(key)
             if not hit or now - hit.get("_t", 0) > 30 * 86400:
-                if lookups >= 60:
+                if cache_only or lookups >= 60:
                     hit = {}
                 else:
                     lookups += 1
@@ -786,6 +795,7 @@ def enrich_artists(events: list, cfg: dict) -> None:
         log(f"cache artistes non écrit : {err}")
     if lookups:
         log(f"fiches artistes : {lookups} recherche(s)")
+    return lookups
 
 
 FESTIVALS_CSV = "https://www.data.gouv.fr/api/1/datasets/r/47ac11c2-8a00-46a7-9fa8-9b802643f975"
@@ -912,11 +922,11 @@ DEFAULTS = {"rayon_km": 25, "marches_hebdomadaires": False, "jours": 60, "mobili
             "mobilizon_instance": "https://mobilizon.fr", "musees_isere": False, "festivals": True,
             "ics_urls": [], "heure_mise_a_jour": 4, "carte_ha": True, "carte_ha_jours": 14,
             "categories_exclues": [], "mots_exclus": [], "sorties_masquees": {},
-            "ticketmaster": True, "fiches_artistes": True, "jambase": True}
+            "ticketmaster": True, "fiches_artistes": True, "jambase": True, "rayon_concerts_km": 50}
 # Réglages modifiables depuis l'écran « Réglages » de l'app
 SETTING_KEYS = {"rayon_km", "jours", "lieu", "marches_hebdomadaires", "mobilizon", "musees_isere",
                 "festivals", "ics_urls", "carte_ha", "carte_ha_jours", "categories_exclues",
-                "mots_exclus", "sorties_masquees", "ticketmaster", "fiches_artistes", "jambase"}
+                "mots_exclus", "sorties_masquees", "ticketmaster", "fiches_artistes", "jambase", "rayon_concerts_km"}
 
 
 def read_json(path, default):
@@ -946,6 +956,8 @@ def clean_settings(data: dict) -> dict:
     out = {}
     if "rayon_km" in data:
         out["rayon_km"] = max(1, min(100, int(data["rayon_km"])))
+    if "rayon_concerts_km" in data:
+        out["rayon_concerts_km"] = max(1, min(150, int(data["rayon_concerts_km"])))
     if "jours" in data:
         out["jours"] = max(1, min(180, int(data["jours"])))
     if "carte_ha_jours" in data:
@@ -1130,7 +1142,9 @@ def refresh() -> None:
                 if ev["lat"] is not None and ev["lon"] is not None:
                     d = distance_km(lat, lon, float(ev["lat"]), float(ev["lon"]))
                     ev["distance_km"] = round(d, 1)
-                    if d > rayon and not name.startswith("ICS"):
+                    limit = max(rayon, float(cfg.get("rayon_concerts_km") or 0)) \
+                        if name in ("JamBase", "Ticketmaster") else rayon
+                    if d > limit and not name.startswith("ICS"):
                         continue
                 kept.append(ev)
             events.extend(kept)
@@ -1156,8 +1170,9 @@ def refresh() -> None:
     events = dedupe(events)
     for ev in events:
         categorize(ev)
+    # fiches d'artistes déjà connues tout de suite, recherches nouvelles après publication
     try:
-        enrich_artists(events, cfg)
+        enrich_artists(events, cfg, cache_only=True)
     except Exception as err:
         log(f"fiches artistes : ERREUR {err}")
     with LOCK:
@@ -1172,6 +1187,13 @@ def refresh() -> None:
     log(f"{len(events)} événement(s) au total")
     push_sensor()
     push_geo_locations()
+    try:
+        if enrich_artists(events, cfg):
+            with LOCK:
+                STATE["events"] = events
+            write_json(CACHE_FILE, STATE)
+    except Exception as err:
+        log(f"fiches artistes : ERREUR {err}")
 
 
 # --------------------------------------------------------------------------
@@ -1438,7 +1460,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 maison = None
             self._json(200, {
-                "rayon_km": cfg["rayon_km"], "jours": cfg["jours"], "lieu": cfg.get("lieu"),
+                "rayon_km": cfg["rayon_km"], "rayon_concerts_km": cfg.get("rayon_concerts_km", 50), "jours": cfg["jours"], "lieu": cfg.get("lieu"),
                 "maison": maison, "marches_hebdomadaires": cfg["marches_hebdomadaires"],
                 "mobilizon": cfg["mobilizon"], "musees_isere": cfg["musees_isere"],
                 "festivals": cfg["festivals"], "ics_urls": cfg.get("ics_urls") or [],

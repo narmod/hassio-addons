@@ -499,6 +499,9 @@ async function openSettings() {
     <div><label class="t">📏 Rayon de recherche : <span class="big" id="rVal"></span></label>
       <input type="range" id="rayon" min="5" max="100" step="5" value="${s.rayon_km}">
       <div class="hint">Plus le rayon est grand, plus il y a de sorties (et plus loin).</div></div>
+    <div><label class="t">🎸 Rayon pour les concerts : <span class="big" id="rcVal"></span></label>
+      <input type="range" id="rayonC" min="10" max="150" step="5" value="${s.rayon_concerts_km || 50}">
+      <div class="hint">Pour JamBase : on va souvent plus loin pour un concert (Lyon est à 35 km).</div></div>
     <div><label class="t">🗓️ Jusqu'à quand</label>
       <select id="jours">${[14,30,60,90,120,180].map(j => `<option value="${j}" ${+s.jours === j ? "selected" : ""}>${j} prochains jours${j === 60 ? " (conseillé)" : ""}</option>`).join("")}</select></div>
     <div><label class="t">🎭 Ce qui m'intéresse</label>
@@ -551,6 +554,7 @@ async function openSettings() {
   };
   showLieu();
   const rv = () => $("rVal").textContent = `${$("rayon").value} km`; $("rayon").oninput = rv; rv();
+  const rcv = () => $("rcVal").textContent = `${$("rayonC").value} km`; $("rayonC").oninput = rcv; rcv();
   $("modal").querySelectorAll(".chip[data-c]").forEach(el => el.onclick = () => {
     const c = el.dataset.c; excl.has(c) ? excl.delete(c) : excl.add(c); el.classList.toggle("off", excl.has(c)); });
   $("masq").querySelectorAll("button[data-u]").forEach(b => b.onclick = () => { delete masq[b.dataset.u]; b.parentElement.remove(); });
@@ -558,7 +562,7 @@ async function openSettings() {
   if (!s.jambase_cle) $("sJb").disabled = true;
   $("saveBtn").onclick = async () => {
     const data = {
-      lieu, rayon_km: +$("rayon").value, jours: +$("jours").value,
+      lieu, rayon_km: +$("rayon").value, rayon_concerts_km: +$("rayonC").value, jours: +$("jours").value,
       categories_exclues: [...excl], mots_exclus: $("mots").value, sorties_masquees: masq,
       marches_hebdomadaires: $("sMarches").checked, mobilizon: $("sMob").checked, festivals: $("sFest").checked,
       musees_isere: $("sMus").checked, ics_urls: $("ics").value.split(/\s+/).filter(Boolean),
@@ -566,7 +570,7 @@ async function openSettings() {
       ticketmaster: s.ticketmaster_cle ? $("sTm").checked : s.ticketmaster, fiches_artistes: $("sArt").checked,
       jambase: s.jambase_cle ? $("sJb").checked : s.jambase,
     };
-    const sourcesChanged = ["rayon_km","jours","marches_hebdomadaires","mobilizon","festivals","musees_isere","ticketmaster","fiches_artistes","jambase"].some(k => data[k] !== s[k]) ||
+    const sourcesChanged = ["rayon_km","rayon_concerts_km","jours","marches_hebdomadaires","mobilizon","festivals","musees_isere","ticketmaster","fiches_artistes","jambase"].some(k => data[k] !== s[k]) ||
       JSON.stringify(lieu) !== JSON.stringify(s.lieu) || JSON.stringify(data.ics_urls) !== JSON.stringify(s.ics_urls || []);
     $("saveBtn").disabled = true; $("saveBtn").textContent = "Enregistrement…";
     try { await saveSettings(data, !sourcesChanged); }
