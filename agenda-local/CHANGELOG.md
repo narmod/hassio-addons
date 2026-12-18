@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0
+
+- **Fiches d'artistes** pour les concerts et spectacles : photo et extraits de 30 s
+  (Deezer), biographie (Wikipédia), liens officiels ; artiste reconnu dans le titre
+  quand la source ne le donne pas.
+- Nouvelle source **JamBase** (concerts et festivals, clé gratuite « Developer »,
+  appels plafonnés à 800 par mois) et **Ticketmaster** (clé réservée aux sociétés).
+- Bouton « 🎟️ Billets » et genre musical dans la fiche.
+
 ## 0.2.0
 
 - Écran **Réglages** dans le panneau : lieu de recherche (maison ou commune),

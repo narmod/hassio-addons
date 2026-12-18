@@ -11,6 +11,8 @@ de Home Assistant.
 | [DATAtourisme](https://www.datatourisme.fr) | Tous les événements saisis par les offices de tourisme (réseau Apidae en Auvergne-Rhône-Alpes) | Licence Ouverte 2.0 | Clé API gratuite |
 | [Mobilizon](https://mobilizon.org) | Événements publiés par les associations sur le Fediverse | logiciel AGPL, contenus publics | Aucun |
 | [Festivals en France](https://www.data.gouv.fr/datasets/liste-des-festivals-en-france/) (ministère de la Culture) | Festivals du secteur, avec leur période (avant-saison, été, après-saison) : affichés sous la liste, sans date précise | Licence Ouverte 2.0 | Aucun |
+| [JamBase](https://data.jambase.com) (option) | Concerts et festivals, artistes, liens billetterie | service commercial, offre Developer gratuite (usage personnel, 1 000 requêtes/mois ; l'app s'arrête à 800) | Clé API gratuite |
+| Fiches d'artistes | Photo et extraits (Deezer), biographie (Wikipédia, CC BY-SA) | selon le service | Aucun |
 | Musées départementaux de l'Isère (option) | Expositions et animations des 11 musées | Licence Ouverte 2.0 | Aucun |
 | Agendas `.ics` (option) | Tout agenda public au format iCalendar | selon l'agenda | Aucun |
 
@@ -28,6 +30,8 @@ carte de Home Assistant.
 Onglet *Configuration* de l'app :
 
 - `datatourisme_api_key` : clé créée sur datatourisme.fr (*Utiliser les données*).
+- `jambase_api_key` : clé créée sur data.jambase.com (*API keys*, commence par `jbd_`).
+- `ticketmaster_api_key` : clé Ticketmaster Discovery (comptes de sociétés seulement).
 - `latitude` / `longitude` : facultatifs ; par défaut, la position de la maison
   définie dans Home Assistant.
 - `rayon_km` : rayon de recherche (25 km par défaut).

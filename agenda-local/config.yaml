@@ -1,5 +1,5 @@
 name: Agenda autour de chez moi
-version: "0.2.0"
+version: "0.3.0"
 slug: agenda_local
 description: Manifestations et sorties autour de la maison (DATAtourisme, Mobilizon, agendas .ics libres) en calendrier pour Home Assistant
 url: https://github.com/narmod/hassio-addons/tree/main/agenda-local
@@ -17,6 +17,8 @@ panel_title: Sorties
 panel_admin: false
 options:
   datatourisme_api_key: ""
+  jambase_api_key: ""
+  ticketmaster_api_key: ""
   rayon_km: 25
   marches_hebdomadaires: false
   jours: 60
@@ -30,6 +32,8 @@ options:
   carte_ha_jours: 14
 schema:
   datatourisme_api_key: password?
+  jambase_api_key: password?
+  ticketmaster_api_key: password?
   latitude: float?
   longitude: float?
   rayon_km: int(1,100)

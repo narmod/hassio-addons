@@ -26,6 +26,7 @@ import threading
 import time
 import traceback
 import unicodedata
+import urllib.error
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -40,9 +41,12 @@ GEO_FILE = "/data/geo_location.json"    # entités geo_location publiées dans H
 PORT = 8765
 WWW_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "www")
 INDEX_FILE = os.path.join(WWW_DIR, "index.html")
-USER_AGENT = "agenda-autour-de-chez-moi/0.2 (Home Assistant app)"
+USER_AGENT = "agenda-autour-de-chez-moi/0.3 (app Home Assistant; +https://github.com/narmod/hassio-addons/tree/main/agenda-local)"
 GEO_SOURCE = "agenda_local"             # pour la carte HA : geo_location_sources: [agenda_local]
 GEO_MAX = 80
+ARTISTES_FILE = "/data/artistes.json"
+JAMBASE_QUOTA_FILE = "/data/jambase_quota.json"
+JAMBASE_MAX_MOIS = 800   # offre Developer gratuite : 1 000 requêtes/mois, au-delà c'est payant   # cache des fiches d'artistes (Deezer, Wikipédia)
 SENSOR = "sensor.agenda_autour_de_chez_moi"
 DATATOURISME_PAGES_MAX = 15  # 15 x 100 objets, très loin des 1000 requêtes/h
 
@@ -217,6 +221,7 @@ def make_event(source, title, start, end, all_day, lieu="", commune="", url="",
         "image": "",
         "fiche": "",
         "horaires": "",
+        "artistes": [],
     }
 
 
@@ -510,6 +515,279 @@ def src_musees_isere(cfg, lat, lon, start, stop) -> list:
     return out
 
 
+TM_SEGMENTS = {"Music": "Concert", "Arts & Theatre": "Spectacle", "Sports": "Sport", "Film": "Cinéma",
+               "Miscellaneous": "Animation"}
+TM_GENRES = {"Theatre": "Théâtre", "Comedy": "Humour", "Dance": "Danse", "Circus & Specialty Acts": "Spectacle",
+             "Children's Theatre": "Enfants", "Family": "Enfants", "Classical": "Concert", "Opera": "Concert",
+             "Magic & Illusion": "Spectacle", "Fairs & Festivals": "Festival"}
+
+
+def tm_image(images, ratio="16_9", min_width=600) -> str:
+    imgs = [i for i in images or [] if i.get("url")]
+    best = [i for i in imgs if i.get("ratio") == ratio and (i.get("width") or 0) >= min_width]
+    pool = sorted(best or imgs, key=lambda i: i.get("width") or 0)
+    return pool[0]["url"] if best else (pool[-1]["url"] if pool else "")
+
+
+def src_ticketmaster(cfg, lat, lon, start, stop) -> list:
+    """Ticketmaster Discovery API (clé gratuite sur developer.ticketmaster.com)."""
+    key = cfg.get("ticketmaster_api_key") or ""
+    params = {
+        "apikey": key, "latlong": f"{lat:.5f},{lon:.5f}", "radius": str(int(cfg["rayon_km"])), "unit": "km",
+        "locale": "*", "size": "200", "sort": "date,asc",
+        "startDateTime": f"{start:%Y-%m-%d}T00:00:00Z", "endDateTime": f"{stop:%Y-%m-%d}T23:59:59Z",
+    }
+    out = []
+    for page in range(5):
+        params["page"] = str(page)
+        data = http_json("https://app.ticketmaster.com/discovery/v2/events.json?" + urllib.parse.urlencode(params))
+        for ev in ((data or {}).get("_embedded") or {}).get("events") or []:
+            st = (ev.get("dates") or {}).get("start") or {}
+            d = parse_date(st.get("localDate"))
+            if not d or st.get("dateTBD") or st.get("dateTBA"):
+                continue
+            t = parse_time(st.get("localTime")) if st.get("localTime") and not st.get("noSpecificTime") else None
+            venue = first((ev.get("_embedded") or {}).get("venues")) or {}
+            loc = venue.get("location") or {}
+            vlat = float(loc["latitude"]) if loc.get("latitude") else None
+            vlon = float(loc["longitude"]) if loc.get("longitude") else None
+            commune = (venue.get("city") or {}).get("name") or ""
+            if t:
+                s_dt = dt.datetime.combine(d, t, TZ)
+                e_dt, all_day = s_dt + dt.timedelta(hours=2, minutes=30), False
+            else:
+                s_dt, e_dt, all_day = d, d, True
+            info = "\n\n".join(x for x in (ev.get("info"), ev.get("pleaseNote")) if x)
+            item = make_event("Ticketmaster", ev.get("name") or "", s_dt, e_dt, all_day, venue.get("name") or "",
+                              commune, ev.get("url") or "", info, vlat, vlon, ev.get("id") or "")
+            cls = first(ev.get("classifications")) or {}
+            seg = (cls.get("segment") or {}).get("name")
+            genre = (cls.get("genre") or {}).get("name")
+            cats = [c for c in (TM_GENRES.get(genre or ""), TM_SEGMENTS.get(seg or "")) if c]
+            prices = []
+            for pr in ev.get("priceRanges") or []:
+                lo, hi, cur = pr.get("min"), pr.get("max"), "€" if pr.get("currency") == "EUR" else pr.get("currency", "")
+                if lo is not None:
+                    prices.append(f"de {lo:g} à {hi:g} {cur}" if hi and hi != lo else f"{lo:g} {cur}")
+            artistes = []
+            for at in ((ev.get("_embedded") or {}).get("attractions") or [])[:4]:
+                links = {k: (v[0] or {}).get("url") for k, v in (at.get("externalLinks") or {}).items() if v}
+                artistes.append({"nom": at.get("name"), "photo": tm_image(at.get("images"), "16_9", 600),
+                                 "liens": {k: u for k, u in links.items() if u},
+                                 "genre": ((first(at.get("classifications")) or {}).get("genre") or {}).get("name", "")})
+            addr = venue.get("address") or {}
+            item.update(
+                categories=list(dict.fromkeys(cats)), image=tm_image(ev.get("images")), fiche=ev.get("url") or "",
+                prix=prices, adresse=", ".join(x for x in (addr.get("line1"), venue.get("postalCode"), commune) if x),
+                artistes=artistes, billetterie=ev.get("url") or "",
+                genre=", ".join(x for x in (genre, ((cls.get("subGenre") or {}).get("name"))) if x and x != "Undefined"),
+            )
+            out.append(item)
+        pg = (data or {}).get("page") or {}
+        if pg.get("number", 0) + 1 >= pg.get("totalPages", 1):
+            break
+        time.sleep(0.25)  # 5 requêtes/s au plus
+    return out
+
+
+def jambase_quota(use: int = 0) -> int:
+    """Compte les appels JamBase du mois ; renvoie le nombre d'appels déjà faits."""
+    month = dt.datetime.now(TZ).strftime("%Y-%m")
+    q = read_json(JAMBASE_QUOTA_FILE, {})
+    if q.get("mois") != month:
+        q = {"mois": month, "appels": 0}
+    if use:
+        q["appels"] += use
+        write_json(JAMBASE_QUOTA_FILE, q)
+    return q["appels"]
+
+
+def src_jambase(cfg, lat, lon, start, stop) -> list:
+    """JamBase Data API (concerts et festivals ; offre Developer gratuite, usage personnel)."""
+    key = cfg.get("jambase_api_key") or ""
+    params = {
+        "geoLatitude": f"{lat:.5f}", "geoLongitude": f"{lon:.5f}", "geoRadiusAmount": str(int(cfg["rayon_km"])),
+        "geoRadiusUnits": "km", "eventDateFrom": f"{start:%Y-%m-%d}",
+        "eventDateTo": f"{min(stop, start + dt.timedelta(days=180)):%Y-%m-%d}", "perPage": "100",
+    }
+    headers = {"Authorization": f"Bearer {key}"}
+    out = []
+    for page in range(1, 4):
+        if jambase_quota() >= JAMBASE_MAX_MOIS:
+            raise RuntimeError(f"quota mensuel atteint ({JAMBASE_MAX_MOIS} requêtes), reprise le mois prochain")
+        params["page"] = str(page)
+        data = http_json("https://api.data.jambase.com/v3/events?" + urllib.parse.urlencode(params), headers=headers)
+        jambase_quota(1)
+        for ev in (data or {}).get("events") or []:
+            s_dt = parse_datetime(ev.get("startDate")) if "T" in (ev.get("startDate") or "") else None
+            d1 = parse_date(ev.get("startDate"))
+            if not d1:
+                continue
+            d2 = parse_date(ev.get("endDate")) or d1
+            loc = ev.get("location") or {}
+            geo = loc.get("geo") or {}
+            addr = loc.get("address") or {}
+            vlat = float(geo["latitude"]) if geo.get("latitude") not in (None, "") else None
+            vlon = float(geo["longitude"]) if geo.get("longitude") not in (None, "") else None
+            commune = addr.get("addressLocality") or ""
+            if s_dt and d2 == d1:
+                if s_dt.tzinfo is None:
+                    s_dt = s_dt.replace(tzinfo=TZ)
+                item_start, item_end, all_day = s_dt, s_dt + dt.timedelta(hours=3), False
+            else:
+                item_start, item_end, all_day = d1, d2, True
+            offer = next((o for o in ev.get("offers") or [] if o.get("url")), {})
+            item = make_event("JamBase", ev.get("name") or "", item_start, item_end, all_day, loc.get("name") or "",
+                              commune, ev.get("url") or "", "", vlat, vlon, ev.get("identifier") or "")
+            artistes, genres = [], []
+            for pf in sorted(ev.get("performer") or [], key=lambda p: p.get("x-performanceRank") or 99)[:5]:
+                g = pf.get("genre") or []
+                g = [g] if isinstance(g, str) else g
+                genres += g
+                artistes.append({"nom": pf.get("name"), "photo": pf.get("image") or "", "genre": ", ".join(g[:3]),
+                                 "liens": {"jambase": pf["url"]} if pf.get("url") else {},
+                                 "tete_affiche": bool(pf.get("x-isHeadliner"))})
+            item.update(
+                categories=["Festival" if ev.get("@type") == "Festival" else "Concert"],
+                image=ev.get("image") or (artistes[0]["photo"] if artistes else ""), fiche=ev.get("url") or "",
+                adresse=", ".join(x for x in (addr.get("streetAddress"), addr.get("postalCode"), commune) if x),
+                artistes=artistes, billetterie=offer.get("url") or "",
+                genre=", ".join(dict.fromkeys(genres)) if genres else "",
+            )
+            if ev.get("eventStatus") and "Cancel" in str(ev.get("eventStatus")):
+                item["titre"] = "ANNULÉ – " + item["titre"]
+            out.append(item)
+        pg = (data or {}).get("pagination") or {}
+        if not pg.get("nextPage") and page >= int(pg.get("totalPages") or 1):
+            break
+    return out
+
+
+# --------------------------------------------------------------------------
+# Fiches d'artistes : Deezer (photo, extraits) et Wikipédia (biographie)
+# --------------------------------------------------------------------------
+
+MUSIC_WORDS = re.compile(r"chant|groupe|musi|trompett|saxophon|batteu|accord[eé]on|rappe|rappeu|compositeu|pianist|guitarist|violon|orchestre|dj\b|"
+                         r"interpr[eè]te|jazz|rock|slam|chorale|choeur|ch[oœ]ur|quatuor|trio|ensemble|"
+                         r"humoriste|com[eé]dien|artiste", re.I)
+
+
+def norm_words(s: str) -> str:
+    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower()
+    return " ".join(re.findall(r"[a-z0-9]+", s))
+
+
+def wikipedia_summary(name: str) -> dict | None:
+    """Résumé Wikipédia d'un artiste ; None si Wikipédia n'a pas répondu (à réessayer)."""
+    data = None
+    for title in (name, f"{name} (groupe)", f"{name} (chanteur)", f"{name} (chanteuse)", f"{name} (musicien)",
+                  f"{name} (rappeur)"):
+        url = "https://fr.wikipedia.org/api/rest_v1/page/summary/" + urllib.parse.quote(title.replace(" ", "_"))
+        try:
+            try:
+                got = http_json(url, timeout=15)
+            except urllib.error.HTTPError as err:
+                if err.code != 429:
+                    raise
+                time.sleep(3)  # Wikipédia limite le débit : une seconde chance
+                got = http_json(url, timeout=15)
+        except urllib.error.HTTPError as err:
+            if err.code == 404:
+                continue
+            log(f"Wikipédia : {err} pour {title}")
+            return None
+        except Exception:
+            return None
+        if got and got.get("type") == "standard" and MUSIC_WORDS.search(
+                f"{got.get('description') or ''} {got.get('extract') or ''}"):
+            data = got
+            break
+    if not data:
+        return {}
+    return {"bio": (data.get("extract") or "")[:900],
+            "wikipedia": ((data.get("content_urls") or {}).get("desktop") or {}).get("page", ""),
+            "photo_wiki": (data.get("originalimage") or data.get("thumbnail") or {}).get("source", ""),
+            "description": data.get("description") or ""}
+
+
+def deezer_artist(name: str, title_norm: str | None = None) -> dict:
+    """Artiste Deezer dont le nom figure en toutes lettres dans le titre (si title_norm est donné)."""
+    try:
+        data = http_json("https://api.deezer.com/search/artist?" + urllib.parse.urlencode({"q": name, "limit": 5}),
+                         timeout=15)
+    except Exception:
+        return {}
+    for a in (data or {}).get("data") or []:
+        n = norm_words(a.get("name") or "")
+        if title_norm is not None:
+            if len(n) < 4 or (a.get("nb_fan") or 0) < 3000 or not re.search(rf"(^| ){re.escape(n)}( |$)", title_norm):
+                continue
+        elif n != norm_words(name):
+            continue
+        return {"nom": a.get("name"), "photo": a.get("picture_xl") or a.get("picture_big") or "",
+                "deezer": a.get("link") or "", "deezer_id": a.get("id"), "fans": a.get("nb_fan") or 0}
+    return {}
+
+
+def deezer_top(artist_id: int) -> list:
+    """Extraits de 30 s (liens temporaires : demandés à l'ouverture de la fiche)."""
+    tr = http_json(f"https://api.deezer.com/artist/{int(artist_id)}/top?limit=5", timeout=15)
+    return [{"titre": t.get("title"), "album": (t.get("album") or {}).get("title", ""),
+             "pochette": (t.get("album") or {}).get("cover_medium", ""), "extrait": t.get("preview"),
+             "lien": t.get("link")} for t in (tr or {}).get("data") or [] if t.get("preview")]
+
+
+def enrich_artists(events: list, cfg: dict) -> None:
+    """Complète les concerts et spectacles avec une fiche artiste (cache 30 jours)."""
+    if not cfg.get("fiches_artistes", True):
+        return
+    cache = read_json(ARTISTES_FILE, {})
+    now = time.time()
+    lookups = 0
+    for ev in events:
+        if not set(ev.get("categories") or []) & {"Concert", "Spectacle", "Festival", "Humour", "Théâtre"}:
+            continue
+        names = [a["nom"] for a in ev.get("artistes") or [] if a.get("nom")]
+        guess = not names
+        if guess:  # pas de liste d'artistes : on cherche un nom d'artiste connu dans le titre
+            names = [re.split(r"\s[-–:|]\s|\(", ev["titre"])[0].strip()]
+        atts = ev.get("artistes") or []
+        merged = []
+        for i, name in enumerate(names[:4]):
+            base = atts[i] if not guess and i < len(atts) else {}
+            key = ("?" if guess else "") + norm_title(name)
+            hit = cache.get(key)
+            if not hit or now - hit.get("_t", 0) > 30 * 86400:
+                if lookups >= 60:
+                    hit = {}
+                else:
+                    lookups += 1
+                    dz = deezer_artist(name, norm_words(ev["titre"]) if guess else None)
+                    wk = wikipedia_summary(dz.get("nom") or name) if (dz or not guess) else {}
+                    hit = {"_t": now, **(wk or {}), **{k: v for k, v in dz.items() if v}}
+                    if wk is not None:  # Wikipédia indisponible : on réessaiera au prochain passage
+                        cache[key] = hit
+                    time.sleep(0.2)
+            if not (hit.get("nom") or hit.get("bio") or base):
+                continue
+            m = {**{k: v for k, v in hit.items() if not k.startswith("_")}, **{k: v for k, v in base.items() if v}}
+            m["nom"] = base.get("nom") or hit.get("nom") or name
+            m["photo"] = base.get("photo") or hit.get("photo") or hit.get("photo_wiki", "")
+            m["probable"] = guess
+            merged.append(m)
+        if not merged:
+            continue
+        ev["artistes"] = merged
+        if not ev.get("image") and merged[0].get("photo"):
+            ev["image"] = merged[0]["photo"]
+    try:
+        write_json(ARTISTES_FILE, cache)
+    except OSError as err:
+        log(f"cache artistes non écrit : {err}")
+    if lookups:
+        log(f"fiches artistes : {lookups} recherche(s)")
+
+
 FESTIVALS_CSV = "https://www.data.gouv.fr/api/1/datasets/r/47ac11c2-8a00-46a7-9fa8-9b802643f975"
 
 
@@ -633,11 +911,12 @@ def src_ics(url, start, stop) -> list:
 DEFAULTS = {"rayon_km": 25, "marches_hebdomadaires": False, "jours": 60, "mobilizon": True,
             "mobilizon_instance": "https://mobilizon.fr", "musees_isere": False, "festivals": True,
             "ics_urls": [], "heure_mise_a_jour": 4, "carte_ha": True, "carte_ha_jours": 14,
-            "categories_exclues": [], "mots_exclus": [], "sorties_masquees": {}}
+            "categories_exclues": [], "mots_exclus": [], "sorties_masquees": {},
+            "ticketmaster": True, "fiches_artistes": True, "jambase": True}
 # Réglages modifiables depuis l'écran « Réglages » de l'app
 SETTING_KEYS = {"rayon_km", "jours", "lieu", "marches_hebdomadaires", "mobilizon", "musees_isere",
                 "festivals", "ics_urls", "carte_ha", "carte_ha_jours", "categories_exclues",
-                "mots_exclus", "sorties_masquees"}
+                "mots_exclus", "sorties_masquees", "ticketmaster", "fiches_artistes", "jambase"}
 
 
 def read_json(path, default):
@@ -671,7 +950,8 @@ def clean_settings(data: dict) -> dict:
         out["jours"] = max(1, min(180, int(data["jours"])))
     if "carte_ha_jours" in data:
         out["carte_ha_jours"] = max(1, min(60, int(data["carte_ha_jours"])))
-    for k in ("marches_hebdomadaires", "mobilizon", "musees_isere", "festivals", "carte_ha"):
+    for k in ("marches_hebdomadaires", "mobilizon", "musees_isere", "festivals", "carte_ha", "ticketmaster",
+              "fiches_artistes", "jambase"):
         if k in data:
             out[k] = bool(data[k])
     if "ics_urls" in data:
@@ -809,8 +1089,8 @@ def dedupe(events: list) -> list:
         k = (norm_title(ev["titre"]), ev["debut"][:10])
         if k in seen:
             kept = seen[k]
-            for field in ("url", "lieu", "commune", "description"):
-                if not kept[field] and ev[field]:
+            for field in ("url", "lieu", "commune", "description", "image", "artistes", "billetterie", "prix"):
+                if not kept.get(field) and ev.get(field):
                     kept[field] = ev[field]
             continue
         seen[k] = ev
@@ -830,6 +1110,10 @@ def refresh() -> None:
     jobs = []
     if cfg.get("datatourisme_api_key"):
         jobs.append(("DATAtourisme", lambda: src_datatourisme(cfg, lat, lon, today, stop)))
+    if cfg.get("jambase_api_key") and cfg.get("jambase", True):
+        jobs.append(("JamBase", lambda: src_jambase(cfg, lat, lon, today, stop)))
+    if cfg.get("ticketmaster_api_key") and cfg.get("ticketmaster", True):
+        jobs.append(("Ticketmaster", lambda: src_ticketmaster(cfg, lat, lon, today, stop)))
     if cfg.get("mobilizon", True):
         jobs.append(("Mobilizon", lambda: src_mobilizon(cfg, lat, lon, today, stop)))
     if cfg.get("musees_isere"):
@@ -872,6 +1156,10 @@ def refresh() -> None:
     events = dedupe(events)
     for ev in events:
         categorize(ev)
+    try:
+        enrich_artists(events, cfg)
+    except Exception as err:
+        log(f"fiches artistes : ERREUR {err}")
     with LOCK:
         STATE.update(events=events, updated=dt.datetime.now(TZ).isoformat(timespec="seconds"),
                      errors=errors, sources=sources, festivals=festivals,
@@ -953,7 +1241,7 @@ def push_sensor() -> None:
                 "favoris": [{k: e[k] for k in ("titre", "debut", "fin", "journee", "commune", "url")}
                             for e in sorted(favoris_events(), key=lambda e: e["debut"])
                             if event_day(e, "fin") >= today][:20],
-                "attribution": "DATAtourisme (Licence Ouverte 2.0), Mobilizon",
+                "attribution": "DATAtourisme (Licence Ouverte 2.0), Mobilizon, JamBase, Ticketmaster, Deezer, Wikipédia",
             },
         })
     except Exception as err:
@@ -1156,11 +1444,20 @@ class Handler(BaseHTTPRequestHandler):
                 "festivals": cfg["festivals"], "ics_urls": cfg.get("ics_urls") or [],
                 "carte_ha": cfg["carte_ha"], "carte_ha_jours": cfg["carte_ha_jours"],
                 "datatourisme": bool(cfg.get("datatourisme_api_key")),
+                "ticketmaster_cle": bool(cfg.get("ticketmaster_api_key")),
+                "jambase_cle": bool(cfg.get("jambase_api_key")), "jambase": cfg.get("jambase", True),
+                "jambase_appels": jambase_quota() if cfg.get("jambase_api_key") else 0,
+                "ticketmaster": cfg.get("ticketmaster", True), "fiches_artistes": cfg.get("fiches_artistes", True),
                 "mobilizon_instance": cfg.get("mobilizon_instance"),
                 "categories_exclues": cfg.get("categories_exclues") or [],
                 "mots_exclus": cfg.get("mots_exclus") or [],
                 "sorties_masquees": cfg.get("sorties_masquees") or {},
             })
+        elif path == "extraits":
+            try:
+                self._json(200, deezer_top(int(query.get("id", ["0"])[0])))
+            except Exception as err:
+                self._json(502, {"erreur": f"extraits indisponibles : {err}"})
         elif path == "communes":
             try:
                 self._json(200, search_communes(query.get("q", [""])[0]))

@@ -99,6 +99,20 @@ main { padding: 0 20px 30px; }
 .star { font-size: 1.05rem; }
 .star.on { background: #facc15; color: #111; border-color: #facc15; font-weight: 600; }
 .card .fav { color: #facc15; margin-left: 4px; }
+/* Artistes */
+.artist { display: flex; gap: 14px; padding: 12px 0; border-top: 1px solid var(--line); }
+.artist img.ph { width: 96px; height: 96px; border-radius: 14px; object-fit: cover; flex: none; background: var(--cell); }
+.artist .an { font-weight: 700; font-size: 1.05rem; }
+.artist .ad { color: var(--muted); font-size: .82rem; margin: 2px 0 6px; }
+.artist .bio { font-size: .88rem; line-height: 1.45; }
+.links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.links a { font-size: .78rem; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--line); text-decoration: none; color: var(--text); }
+.links a:hover { border-color: var(--accent); }
+.tracks { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.track { display: flex; align-items: center; gap: 8px; font-size: .82rem; }
+.track img { width: 36px; height: 36px; border-radius: 6px; }
+.track button { padding: 4px 10px; border-radius: 999px; }
+.track .tt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Réglages */
 .form { display: flex; flex-direction: column; gap: 16px; }
 .form label.t { font-weight: 600; display: block; margin-bottom: 6px; }
@@ -160,7 +174,7 @@ footer a { color: inherit; }
   <div id="daylist" class="list"></div>
 </main>
 <footer>
-  Données ouvertes : <a href="https://www.datatourisme.fr" target="_blank" rel="noopener">DATAtourisme</a> (Licence Ouverte 2.0),
+  Données ouvertes : <a href="https://www.datatourisme.fr" target="_blank" rel="noopener">DATAtourisme</a> (Licence Ouverte 2.0), <a href="https://www.jambase.com" target="_blank" rel="noopener">Concert data by JamBase</a>, fiches d'artistes Deezer et Wikipédia,
   <a href="https://mobilizon.org" target="_blank" rel="noopener">Mobilizon</a>, festivals du ministère de la Culture (Licence Ouverte 2.0) et agendas publics ·
   carte © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> ·
   <a href="agenda.ics">agenda.ics</a> et <a href="favoris.ics">favoris.ics</a> (abonnements pour Home Assistant ou un autre agenda)
@@ -373,7 +387,7 @@ function openEvent(uid) {
   else if (ev.journee) when = cap(longDate(parseDay(ev.debut))) + " · toute la journée";
   else when = cap(longDate(d1)) + ` · ${hm(ev)} – ${ev.fin.slice(11,16).replace(":", "h")}`;
   const mapUrl = ev.lat != null ? `https://www.openstreetmap.org/?mlat=${ev.lat}&mlon=${ev.lon}#map=16/${ev.lat}/${ev.lon}` : "";
-  const name = ev.lieu && !(ev.adresse || "").includes(ev.lieu.split(",")[0]) ? ev.lieu.split(",")[0] : "";
+  const name = ev.lieu && ev.adresse && !ev.adresse.includes(ev.lieu.split(",")[0]) ? ev.lieu.split(",")[0] : "";
   const place = [name, ev.adresse || ev.lieu || ev.commune].filter(Boolean).map(esc).join("<br>");
   const rows = [];
   rows.push(row("🗓️", esc(when)));
@@ -382,6 +396,7 @@ function openEvent(uid) {
   else if (ev.gratuit) rows.push(row("🎟️", "Gratuit"));
   if (ev.telephone) rows.push(row("📞", `<a href="tel:${esc(ev.telephone.replace(/\s/g,""))}">${esc(ev.telephone)}</a>`));
   if (ev.email) rows.push(row("✉️", `<a href="mailto:${esc(ev.email)}">${esc(ev.email)}</a>`));
+  if (ev.genre) rows.push(row("🎵", esc(ev.genre)));
   if (ev.url && ev.url !== ev.fiche) rows.push(row("🔗", `<a href="${esc(ev.url)}" target="_blank" rel="noopener">${esc(ev.url.replace(/^https?:\/\//, "").replace(/\/$/, ""))}</a>`));
   const badges = (ev.categories || []).map(c => `<span class="badge" style="background:${PALETTE[c]||OTHER}">${esc(c)}</span>`).join("") +
                  (ev.gratuit ? '<span class="badge free">Gratuit</span>' : "");
@@ -391,9 +406,11 @@ function openEvent(uid) {
     <div class="body"><div class="badges">${badges}</div><h2>${esc(ev.titre)}</h2>
     ${rows.join("")}
     ${ev.description ? `<div class="desc">${esc(ev.description)}</div>` : ""}
+    ${(ev.artistes || []).map(artistBlock).join("")}
     <div class="actions">
+      ${ev.billetterie ? `<a class="btn primary" href="${esc(ev.billetterie)}" target="_blank" rel="noopener">🎟️ Billets</a>` : ""}
       <button class="star ${fav ? "on" : ""}" id="favBtn">${fav ? "★ Dans mes favoris" : "☆ Ajouter aux favoris"}</button>
-      <a class="btn primary" href="event.ics?uid=${encodeURIComponent(ev.uid)}">＋ Ajouter à mon agenda</a>
+      <a class="btn ${ev.billetterie ? "" : "primary"}" href="event.ics?uid=${encodeURIComponent(ev.uid)}">＋ Ajouter à mon agenda</a>
       ${mapUrl ? `<a class="btn" href="${mapUrl}" target="_blank" rel="noopener">🗺️ Itinéraire / carte</a>` : ""}
       ${ev.fiche ? `<a class="btn" href="${esc(ev.fiche)}" target="_blank" rel="noopener">Fiche ${esc(ev.source)}</a>` : ""}
       <button id="hideBtn" title="Ne plus afficher cette sortie, ni dans l'app ni dans Home Assistant">🙈 Ne plus afficher</button>
@@ -401,6 +418,7 @@ function openEvent(uid) {
     <div class="sub" style="margin-top:12px">Source : ${esc(ev.source)} · les favoris sont partagés par toute la maison (agenda favoris.ics)</div></div>`;
   $("overlay").classList.add("open");
   $("closeBtn").onclick = closeModal;
+  loadTracks();
   $("favBtn").onclick = async () => {
     const r = await fetch("favoris", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ uid, on: !fav }) });
     if (r.ok) { FAVS = new Set(await r.json()); openEvent(uid); render(); toast(fav ? "Retirée des favoris" : "Ajoutée aux favoris ★"); }
@@ -411,8 +429,42 @@ function openEvent(uid) {
     closeModal(); toast("Sortie masquée. Vous pouvez la réafficher dans ⚙️ Réglages."); await load();
   };
 }
+const LINKS = { jambase: "JamBase", wikipedia: "Wikipédia", deezer: "Deezer", homepage: "Site officiel", wiki: "Wikipédia", youtube: "YouTube",
+  spotify: "Spotify", instagram: "Instagram", facebook: "Facebook", twitter: "X / Twitter", itunes: "Apple Music", musicbrainz: "MusicBrainz", lastfm: "Last.fm" };
+function artistBlock(a) {
+  const links = { ...(a.liens || {}) };
+  if (a.wikipedia) links.wikipedia = a.wikipedia;
+  if (a.deezer) links.deezer = a.deezer;
+  if (links.wiki && links.wikipedia) delete links.wiki;
+  const fans = a.fans ? `${a.fans >= 1e6 ? (a.fans / 1e6).toFixed(1).replace(".", ",") + " M" : a.fans >= 1000 ? Math.round(a.fans / 1000) + " k" : a.fans} fans sur Deezer` : "";
+  return `<div class="artist">${a.photo ? `<img class="ph" src="${esc(a.photo)}" alt="" loading="lazy">` : ""}
+    <div style="flex:1;min-width:0"><div class="an">🎤 ${esc(a.nom)}</div>
+    <div class="ad">${esc([a.description || a.genre, fans].filter(Boolean).join(" · "))}${a.probable ? " · artiste reconnu dans le titre" : ""}</div>
+    ${a.bio ? `<div class="bio">${esc(a.bio)}</div>` : ""}
+    <div class="links">${Object.entries(links).map(([k, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(LINKS[k] || k)} ↗</a>`).join("")}</div>
+    ${a.deezer_id ? `<div class="tracks" data-dz="${esc(a.deezer_id)}"><div class="hint">Chargement des extraits…</div></div>` : ""}</div></div>`;
+}
+let player = null;
+async function loadTracks() {
+  for (const box of document.querySelectorAll(".tracks[data-dz]")) {
+    try {
+      const r = await fetch("extraits?id=" + encodeURIComponent(box.dataset.dz)); const list = await r.json();
+      if (!r.ok || !list.length) { box.innerHTML = ""; continue; }
+      box.innerHTML = `<div class="ad">Extraits (30 s)</div>` + list.map((t, i) => `<div class="track">${t.pochette ? `<img src="${esc(t.pochette)}" alt="">` : ""}
+        <span class="tt" title="${esc(t.album)}">${esc(t.titre)}</span><button data-i="${i}">▶</button><a href="${esc(t.lien)}" target="_blank" rel="noopener" title="Écouter sur Deezer">↗</a></div>`).join("");
+      box.querySelectorAll("button[data-i]").forEach(b => b.onclick = () => {
+        const t = list[+b.dataset.i];
+        if (player && player.src === t.extrait && !player.paused) { player.pause(); b.textContent = "▶"; return; }
+        if (player) player.pause();
+        document.querySelectorAll(".track button").forEach(x => x.textContent = "▶");
+        player = new Audio(t.extrait); player.play(); b.textContent = "⏸";
+        player.onended = () => b.textContent = "▶";
+      });
+    } catch { box.innerHTML = ""; }
+  }
+}
 const row = (ic, v) => `<div class="row"><div class="ic">${ic}</div><div class="v">${v}</div></div>`;
-function closeModal() { $("overlay").classList.remove("open"); }
+function closeModal() { $("overlay").classList.remove("open"); if (player) { player.pause(); player = null; } }
 
 function toast(msg) {
   let t = $("toast");
@@ -457,6 +509,9 @@ async function openSettings() {
       <div class="hint">Toute sortie dont le titre contient l'un de ces mots est masquée.</div></div>
     <div><label class="t">🔌 Sources</label>
       ${tg("sDt", s.datatourisme, "DATAtourisme (offices de tourisme)", s.datatourisme ? "Clé API renseignée" : "Clé API à saisir dans l'onglet Configuration de l'app")}
+      ${tg("sJb", s.jambase && s.jambase_cle, "JamBase (concerts et festivals)", s.jambase_cle ? `Clé API renseignée · ${s.jambase_appels} requête(s) ce mois-ci sur 800 autorisées` : "Clé API gratuite (data.jambase.com) à saisir dans l'onglet Configuration de l'app")}
+      ${s.ticketmaster_cle ? tg("sTm", s.ticketmaster, "Ticketmaster (concerts, spectacles)", "Clé API renseignée") : ""}
+      ${tg("sArt", s.fiches_artistes, "Fiches d'artistes", "Photo, biographie Wikipédia et extraits Deezer pour les concerts et spectacles")}
       ${tg("sMarches", s.marches_hebdomadaires, "Marchés hebdomadaires", "Les marchés ordinaires de chaque semaine (nombreux)")}
       ${tg("sMob", s.mobilizon, "Mobilizon", "Événements associatifs publiés sur " + esc((s.mobilizon_instance || "").replace(/^https?:\/\//, "")))}
       ${tg("sFest", s.festivals, "Festivals (ministère de la Culture)", "Liste nationale des festivals, affichée sous la liste")}
@@ -500,6 +555,7 @@ async function openSettings() {
     const c = el.dataset.c; excl.has(c) ? excl.delete(c) : excl.add(c); el.classList.toggle("off", excl.has(c)); });
   $("masq").querySelectorAll("button[data-u]").forEach(b => b.onclick = () => { delete masq[b.dataset.u]; b.parentElement.remove(); });
   $("sDt").disabled = true;
+  if (!s.jambase_cle) $("sJb").disabled = true;
   $("saveBtn").onclick = async () => {
     const data = {
       lieu, rayon_km: +$("rayon").value, jours: +$("jours").value,
@@ -507,8 +563,10 @@ async function openSettings() {
       marches_hebdomadaires: $("sMarches").checked, mobilizon: $("sMob").checked, festivals: $("sFest").checked,
       musees_isere: $("sMus").checked, ics_urls: $("ics").value.split(/\s+/).filter(Boolean),
       carte_ha: $("cHa").checked, carte_ha_jours: +$("cJours").value,
+      ticketmaster: s.ticketmaster_cle ? $("sTm").checked : s.ticketmaster, fiches_artistes: $("sArt").checked,
+      jambase: s.jambase_cle ? $("sJb").checked : s.jambase,
     };
-    const sourcesChanged = ["rayon_km","jours","marches_hebdomadaires","mobilizon","festivals","musees_isere"].some(k => data[k] !== s[k]) ||
+    const sourcesChanged = ["rayon_km","jours","marches_hebdomadaires","mobilizon","festivals","musees_isere","ticketmaster","fiches_artistes","jambase"].some(k => data[k] !== s[k]) ||
       JSON.stringify(lieu) !== JSON.stringify(s.lieu) || JSON.stringify(data.ics_urls) !== JSON.stringify(s.ics_urls || []);
     $("saveBtn").disabled = true; $("saveBtn").textContent = "Enregistrement…";
     try { await saveSettings(data, !sourcesChanged); }
