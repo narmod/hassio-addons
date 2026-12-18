@@ -30,8 +30,9 @@ de Home Assistant.
 
 ## Ce que l'app fournit
 
-- **Panneau « Sorties »** dans la barre latérale : la liste jour par jour, avec un
-  bouton *actualiser*.
+- **Panneau « Sorties »** dans la barre latérale : calendrier du mois ou liste,
+  filtres par catégorie, recherche, et une fiche détaillée pour chaque sortie
+  (horaires, lieu et carte, tarifs, contact, site, bouton « Ajouter à mon agenda »).
 - **Calendrier** `http://4d5ff05d-agenda-local:8765/agenda.ics` à brancher dans
   l'intégration **Remote Calendar** (Paramètres › Appareils et services).
   (`4d5ff05d` est le préfixe de ce dépôt dans Home Assistant ; le nom d'hôte

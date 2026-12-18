@@ -35,6 +35,7 @@ TZ = ZoneInfo("Europe/Paris")
 OPTIONS_FILE = "/data/options.json"
 CACHE_FILE = "/data/events.json"
 PORT = 8765
+INDEX_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "www", "index.html")
 USER_AGENT = "agenda-autour-de-chez-moi/0.1 (Home Assistant app)"
 SENSOR = "sensor.agenda_autour_de_chez_moi"
 DATATOURISME_PAGES_MAX = 15  # 15 x 100 objets, très loin des 1000 requêtes/h
@@ -199,6 +200,15 @@ def make_event(source, title, start, end, all_day, lieu="", commune="", url="",
         "description": description.strip()[:1500],
         "lat": lat,
         "lon": lon,
+        "categories": [],
+        "adresse": "",
+        "telephone": "",
+        "email": "",
+        "prix": [],
+        "gratuit": None,
+        "image": "",
+        "fiche": "",
+        "horaires": "",
     }
 
 
@@ -210,7 +220,8 @@ def src_datatourisme(cfg, lat, lon, start, stop) -> list:
     key = cfg.get("datatourisme_api_key") or ""
     if not key:
         raise RuntimeError("clé API DATAtourisme non renseignée")
-    fields = "uuid,uri,label,type,takesPlaceAt,isLocatedAt,hasDescription,hasContact"
+    fields = ("uuid,uri,label,type,takesPlaceAt,isLocatedAt,hasDescription,hasContact,"
+              "hasBookingContact,offers,hasMainRepresentation,isAccessibleForFree")
     params = {
         "geo_distance": f"{lat:.5f},{lon:.5f},{cfg['rayon_km']}km",
         "page_size": "100",
@@ -262,9 +273,39 @@ def datatourisme_object(obj, start, stop) -> list:
         if m:
             lat, lon = float(m.group(1)), float(m.group(2))
     desc_obj = first(obj.get("hasDescription")) or {}
-    description = strip_html(text(desc_obj.get("shortDescription")) or text(desc_obj.get("description")))
+    short = strip_html(text(desc_obj.get("shortDescription")))
+    long_ = strip_html(text(desc_obj.get("description")))
+    description = long_ if len(long_) > len(short) else short
     contact = first(obj.get("hasContact")) or {}
     url = text(contact.get("homepage")) or text(obj.get("uri"))
+    booking = first(obj.get("hasBookingContact")) or {}
+    prix, gratuit = [], None
+    for offer in as_list(obj.get("offers")):
+        for spec in as_list((offer or {}).get("priceSpecification")):
+            if not isinstance(spec, dict):
+                continue
+            lo, hi = text(spec.get("minPrice")), text(spec.get("maxPrice"))
+            name = text(spec.get("name")) or text(spec.get("hasEligiblePolicy"))
+            if lo or hi:
+                montant = f"{lo} €" if lo == hi or not hi else (f"{lo} à {hi} €" if lo else f"{hi} €")
+                prix.append(f"{montant} – {name}" if name else montant)
+                if lo in ("0", "0.0") and (not hi or hi in ("0", "0.0")):
+                    gratuit = True
+            elif name:
+                prix.append(name)
+    if obj.get("isAccessibleForFree") in (True, "true"):
+        gratuit = True
+    postal = text(address.get("postalCode"))
+    details = {
+        "categories": sorted({TYPES_FR[t] for t in as_list(obj.get("type")) if t in TYPES_FR}),
+        "adresse": ", ".join(x for x in (rue, f"{postal} {commune}".strip()) if x),
+        "telephone": text(contact.get("telephone")) or text(booking.get("telephone")),
+        "email": text(contact.get("email")) or text(booking.get("email")),
+        "prix": prix,
+        "gratuit": gratuit,
+        "image": text(first(obj.get("hasMainRepresentation") or [{}]).get("url")) if isinstance(first(obj.get("hasMainRepresentation") or [{}]), dict) else "",
+        "fiche": text(obj.get("uri")),
+    }
 
     events = []
     periods = sorted(as_list(obj.get("takesPlaceAt")), key=lambda p: text(p.get("startDate")) if isinstance(p, dict) else "")
@@ -305,11 +346,68 @@ def datatourisme_object(obj, start, stop) -> list:
                                      description, lat, lon, obj.get("uuid", "")))
         if len(events) >= 30:
             break
+    for ev in events:
+        ev.update(details)
     return events
+
+
+TYPES_FR = {
+    "Market": "Marché", "SaleEvent": "Vente", "FairOrShow": "Foire / salon", "Festival": "Festival",
+    "CulturalEvent": "Culture", "SportsEvent": "Sport", "SportsCompetition": "Compétition",
+    "Concert": "Concert", "TheaterEvent": "Théâtre", "ShowEvent": "Spectacle", "Exhibition": "Exposition",
+    "Visit": "Visite", "GuidedTour": "Visite guidée", "WorkshopEvent": "Atelier", "Workshop": "Atelier",
+    "ChildrensEvent": "Enfants", "Conference": "Conférence", "SocialEvent": "Fête", "LocalAnimation": "Animation",
+    "BusinessEvent": "Professionnel", "Commemoration": "Commémoration", "ReligiousEvent": "Religieux",
+    "Parade": "Défilé", "Carnival": "Carnaval", "OpenDay": "Portes ouvertes", "Reading": "Lecture",
+    "ScreeningEvent": "Cinéma", "DanceEvent": "Danse", "Game": "Jeu", "Tasting": "Dégustation",
+    "TraditionalCelebration": "Fête traditionnelle", "VolunteeringEvent": "Bénévolat",
+}
+
+# Les fiches sont souvent mal typées (ex. « Réveillon dansant » classé SportsEvent) :
+# le titre prime quand il est explicite.
+KEYWORDS = [
+    (r"no[eë]l|p[eè]re no[eë]l|cr[eè]ches?", "Noël"),
+    (r"concert|chorale|fanfare|jazz|musique", "Concert"),
+    (r"spectacle|cirque|jonglage|humour|magie", "Spectacle"),
+    (r"th[eé][aâ]tre", "Théâtre"),
+    (r"r[eé]veillon|soir[eé]e|bal\b|dansant|f[eê]te|karaok[eé]|carnaval", "Fête"),
+    (r"march[eé]", "Marché"),
+    (r"brocante|vide[- ]grenier|puces|vide[- ]maison|bourse aux", "Brocante"),
+    (r"expo(sition)?\b", "Exposition"),
+    (r"atelier|stage|initiation", "Atelier"),
+    (r"visite|balade|d[eé]couverte", "Visite"),
+    (r"d[eé]gustation|repas|soupe|go[uû]ter|apéro|vins?\b", "Gastronomie"),
+    (r"conf[eé]rence|rencontre|lecture|caf[eé] (philo|d[eé]bat)", "Conférence"),
+    (r"cin[eé]ma|film|projection", "Cinéma"),
+    (r"loto|jeux?\b|qu[eê]te|escape", "Jeu"),
+    (r"trail|course|randonn[eé]e|marche nordique|v[eé]lo|tournoi|match|p[eé]tanque", "Sport"),
+    (r"enfants?|jeune public|famille", "Enfants"),
+]
+
+
+def categorize(ev: dict) -> None:
+    title = ev["titre"].lower()
+    found = [cat for pattern, cat in KEYWORDS if re.search(pattern, title)]
+    cats = list(ev.get("categories") or [])
+    if found and "Sport" not in found:
+        cats = [c for c in cats if c not in ("Sport", "Compétition")]
+    ev["categories"] = list(dict.fromkeys(found + cats))
 
 
 WEEKDAYS = {"Monday": 0, "Tuesday": 1, "Wednesday": 2, "Thursday": 3, "Friday": 4,
             "Saturday": 5, "Sunday": 6}
+
+
+MOBILIZON_CATEGORIES = {
+    "ARTS": "Arts", "BOOK_CLUBS": "Lecture", "BUSINESS": "Professionnel", "CAUSES": "Engagement",
+    "COMEDY": "Humour", "CRAFTS": "Atelier", "FOOD_DRINK": "Gastronomie", "HEALTH": "Santé",
+    "MUSIC": "Concert", "AUTO_BOAT_AIR": "Véhicules", "COMMUNITY": "Fête", "FAMILY_EDUCATION": "Enfants",
+    "FASHION_BEAUTY": "Mode", "FILM_MEDIA": "Cinéma", "GAMES": "Jeu", "LANGUAGE_CULTURE": "Culture",
+    "LEARNING": "Conférence", "LGBTQ": "Fête", "MOVEMENTS_POLITICS": "Engagement", "NETWORKING": "Rencontre",
+    "PARTY": "Fête", "PERFORMING_VISUAL_ARTS": "Spectacle", "PETS": "Animaux", "PHOTOGRAPHY": "Arts",
+    "OUTDOORS_ADVENTURE": "Nature", "SPIRITUALITY_RELIGION_BELIEFS": "Religieux", "SCIENCE_TECH": "Sciences",
+    "SPORTS": "Sport", "THEATRE": "Théâtre", "MEETING": "Rencontre",
+}
 
 
 MOBILIZON_QUERY = """
@@ -319,7 +417,7 @@ query Recherche($location: String, $radius: Float, $beginsOn: DateTime, $endsOn:
                limit: $limit, page: $page, searchTarget: $searchTarget, type: IN_PERSON) {
     total
     elements {
-      id title url beginsOn endsOn tags { title }
+      id title url beginsOn endsOn category tags { title } picture { url }
       physicalAddress { description street locality geom }
     }
   }
@@ -356,10 +454,14 @@ def src_mobilizon(cfg, lat, lon, start, stop) -> list:
             if m:  # Mobilizon : "longitude;latitude"
                 elon, elat = float(m.group(1)), float(m.group(2))
             lieu = ", ".join(x for x in (addr.get("description"), addr.get("street")) if x)
-            out.append(make_event("Mobilizon", ev.get("title") or "", s, e, False, lieu,
+            mob = make_event("Mobilizon", ev.get("title") or "", s, e, False, lieu,
                                   addr.get("locality") or "", ev.get("url") or "",
                                   ", ".join(t.get("title", "") for t in ev.get("tags") or []), elat, elon,
-                                  ev.get("url") or str(ev.get("id"))))
+                                  ev.get("url") or str(ev.get("id")))
+            mob.update(image=(ev.get("picture") or {}).get("url") or "", fiche=ev.get("url") or "",
+                       adresse=", ".join(x for x in (addr.get("street"), addr.get("locality")) if x),
+                       categories=[c for c in [MOBILIZON_CATEGORIES.get(ev.get("category") or "")] if c])
+            out.append(mob)
         if len(elements) < 50:
             break
     return out
@@ -555,6 +657,8 @@ def refresh() -> None:
         errors.append("DATAtourisme : clé API non renseignée (onglet Configuration de l'app)")
 
     events = dedupe(events)
+    for ev in events:
+        categorize(ev)
     with LOCK:
         STATE.update(events=events, updated=dt.datetime.now(TZ).isoformat(timespec="seconds"),
                      errors=errors, sources=sources)
@@ -620,9 +724,9 @@ def ics_fold(line: str) -> str:
     return "\r\n ".join(parts)
 
 
-def build_ics() -> str:
+def build_ics(only_uid: str | None = None) -> str:
     with LOCK:
-        events = list(STATE["events"])
+        events = [e for e in STATE["events"] if only_uid is None or e["uid"] == only_uid]
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//agenda-local//Home Assistant//FR",
              "CALSCALE:GREGORIAN", "X-WR-CALNAME:Sorties autour de chez moi"]
@@ -641,6 +745,15 @@ def build_ics() -> str:
         if where:
             lines.append(f"LOCATION:{ics_escape(where)}")
         desc = ev["description"]
+        extra = []
+        if ev.get("prix"):
+            extra.append("Tarifs : " + " ; ".join(ev["prix"]))
+        elif ev.get("gratuit"):
+            extra.append("Gratuit")
+        if ev.get("telephone"):
+            extra.append(f"Tél. : {ev['telephone']}")
+        if extra:
+            desc = f"{desc}\n\n" + "\n".join(extra) if desc else "\n".join(extra)
         if ev["url"]:
             desc = f"{desc}\n\n{ev['url']}".strip()
             lines.append(f"URL:{ev['url']}")
@@ -649,68 +762,6 @@ def build_ics() -> str:
         lines += [f"CATEGORIES:{ics_escape(ev['source'])}", "END:VEVENT"]
     lines.append("END:VCALENDAR")
     return "\r\n".join(ics_fold(line) for line in lines) + "\r\n"
-
-
-JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
-MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
-        "septembre", "octobre", "novembre", "décembre"]
-
-
-def fr_date(d: dt.date) -> str:
-    return f"{JOURS[d.weekday()]} {d.day} {MOIS[d.month - 1]}"
-
-
-def build_page() -> str:
-    with LOCK:
-        events = list(STATE["events"])
-        updated, errors, sources = STATE["updated"], list(STATE["errors"]), dict(STATE["sources"])
-    today = dt.datetime.now(TZ).date()
-    rows, current = [], None
-    for ev in events:
-        d1, d2 = event_day(ev, "debut"), event_day(ev, "fin")
-        if d2 < today:
-            continue
-        day = max(d1, today)
-        if day != current:
-            current = day
-            label = "Aujourd'hui" if day == today else fr_date(day).capitalize()
-            rows.append(f"<h2>{html.escape(label)}</h2>")
-        when = "" if ev["journee"] else dt.datetime.fromisoformat(ev["debut"]).strftime("%H:%M")
-        if ev["journee"] and d2 > d1:
-            when = f"jusqu'au {fr_date(d2)}"
-        where = ", ".join(x for x in (ev["lieu"], ev["commune"]) if x)
-        dist = f" · {ev['distance_km']} km" if ev.get("distance_km") is not None else ""
-        title = html.escape(ev["titre"])
-        if ev["url"]:
-            title = f'<a href="{html.escape(ev["url"])}" target="_blank" rel="noopener">{title}</a>'
-        rows.append(
-            f'<div class="ev"><div class="t">{title}</div>'
-            f'<div class="m">{html.escape(" · ".join(x for x in (when, where) if x))}{dist} · <span>{html.escape(ev["source"])}</span></div>'
-            f'<div class="d">{html.escape(ev["description"][:280])}</div></div>')
-    if updated:
-        updated = dt.datetime.fromisoformat(updated).strftime("%d/%m à %H:%M")
-    err_html = "".join(f"<li>{html.escape(e)}</li>" for e in errors)
-    src_html = ", ".join(f"{html.escape(k)} : {v}" for k, v in sources.items()) or "aucune"
-    return f"""<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sorties autour de chez moi</title>
-<style>
-body{{font-family:system-ui,sans-serif;margin:0;padding:16px;background:#111827;color:#e5e7eb}}
-@media (prefers-color-scheme: light){{body{{background:#f9fafb;color:#111827}} .ev{{background:#fff!important}}}}
-h1{{font-size:1.4em;margin:0 0 4px}} h2{{font-size:1.05em;margin:20px 0 8px;color:#f59e0b}}
-.ev{{background:#1f2937;border-radius:10px;padding:10px 12px;margin:6px 0}}
-.t{{font-weight:600}} .t a{{color:inherit}} .m{{font-size:.85em;opacity:.8;margin-top:2px}}
-.m span{{opacity:.7}} .d{{font-size:.85em;opacity:.75;margin-top:4px}}
-.info{{font-size:.85em;opacity:.75}} .err{{color:#f87171;font-size:.85em}}
-a.btn{{color:#60a5fa}}
-</style></head><body>
-<h1>Sorties autour de chez moi</h1>
-<div class="info">Mise à jour : {html.escape(updated or "en cours…")} · sources : {src_html} ·
-<a class="btn" href="refresh">actualiser</a> · <a class="btn" href="agenda.ics">agenda.ics</a></div>
-<ul class="err">{err_html}</ul>
-{''.join(rows) or '<p>Aucun événement pour le moment.</p>'}
-<p class="info">Données : DATAtourisme (Licence Ouverte 2.0), Mobilizon et agendas publics.</p>
-</body></html>"""
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -724,19 +775,42 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
-        path = urllib.parse.urlparse(self.path).path.rstrip("/").rsplit("/", 1)[-1]
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path.rstrip("/").rsplit("/", 1)[-1]
         if path in ("", "index.html"):
-            self._send(200, build_page(), "text/html; charset=utf-8")
+            with open(INDEX_FILE, encoding="utf-8") as fh:
+                self._send(200, fh.read(), "text/html; charset=utf-8")
         elif path == "agenda.ics":
             self._send(200, build_ics(), "text/calendar; charset=utf-8")
+        elif path == "event.ics":
+            uid = urllib.parse.parse_qs(parsed.query).get("uid", [""])[0]
+            body = build_ics(uid)
+            if "BEGIN:VEVENT" not in body:
+                self._send(404, "événement introuvable", "text/plain; charset=utf-8")
+                return
+            data = body.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/calendar; charset=utf-8")
+            self.send_header("Content-Disposition", 'attachment; filename="sortie.ics"')
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
         elif path == "events.json":
             with LOCK:
                 body = json.dumps(STATE, ensure_ascii=False)
             self._send(200, body, "application/json; charset=utf-8")
         elif path == "refresh":
             threading.Thread(target=safe_refresh, daemon=True).start()
-            self._send(200, '<meta http-equiv="refresh" content="20;url=./">Actualisation lancée, '
-                            'retour à la liste dans 20 secondes…', "text/html; charset=utf-8")
+            self._send(200, '<meta http-equiv="refresh" content="20;url=./">Actualisation lancée…',
+                       "text/html; charset=utf-8")
+        else:
+            self._send(404, "introuvable", "text/plain; charset=utf-8")
+
+    def do_POST(self):
+        path = urllib.parse.urlparse(self.path).path.rstrip("/").rsplit("/", 1)[-1]
+        if path == "refresh":
+            threading.Thread(target=safe_refresh, daemon=True).start()
+            self._send(202, '{"ok": true}', "application/json")
         else:
             self._send(404, "introuvable", "text/plain; charset=utf-8")
 

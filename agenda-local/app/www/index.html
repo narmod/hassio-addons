@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sorties autour de chez moi</title>
+<style>
+:root {
+  --bg: #0f172a; --panel: #111c33; --cell: #16223d; --cell-muted: #121c33; --line: #24324f;
+  --text: #e5e7eb; --muted: #94a3b8; --accent: #f59e0b; --today: #f59e0b; --shadow: 0 10px 40px rgba(0,0,0,.45);
+}
+@media (prefers-color-scheme: light) {
+  :root { --bg: #f4f6fb; --panel: #ffffff; --cell: #ffffff; --cell-muted: #f8fafc; --line: #e2e8f0;
+          --text: #0f172a; --muted: #64748b; --shadow: 0 10px 40px rgba(15,23,42,.18); }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+header { padding: 18px 20px 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+h1 { font-size: 1.35rem; margin: 0; display: flex; align-items: center; gap: 10px; }
+h1 .logo { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: linear-gradient(135deg,#f59e0b,#ef4444); font-size: 18px; }
+.sub { color: var(--muted); font-size: .85rem; margin-top: 2px; }
+.spacer { flex: 1; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 20px 12px; }
+button, .btn { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 7px 12px; cursor: pointer; text-decoration: none; }
+button:hover, .btn:hover { border-color: var(--accent); }
+button.icon { padding: 7px 11px; font-size: 1.05rem; line-height: 1; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; }
+.seg button.on { background: var(--accent); color: #111; font-weight: 600; }
+.month-title { font-size: 1.15rem; font-weight: 650; min-width: 170px; text-align: center; text-transform: capitalize; }
+input[type=search] { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 7px 12px; min-width: 180px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 20px 12px; }
+.chip { font-size: .8rem; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; user-select: none; }
+.chip .dot { width: 8px; height: 8px; border-radius: 50%; }
+.chip.off { opacity: .4; }
+main { padding: 0 20px 30px; }
+.grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--line); gap: 1px; }
+.dow { background: var(--panel); color: var(--muted); font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; padding: 8px; text-align: center; }
+.day { background: var(--cell); min-height: 118px; padding: 6px; display: flex; flex-direction: column; gap: 3px; cursor: pointer; min-width: 0; }
+.day.out { background: var(--cell-muted); }
+.day.out .num { opacity: .4; }
+.day.past .ev-chip { opacity: .5; }
+.num { font-size: .8rem; font-weight: 600; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; }
+.day.today .num { background: var(--today); color: #111; }
+.ev-chip { font-size: .75rem; line-height: 1.25; padding: 3px 6px; border-radius: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #fff; cursor: pointer; }
+.ev-chip.long { background: transparent !important; color: var(--text); border-left: 3px solid; border-radius: 3px; opacity: .85; }
+.ev-chip b { font-weight: 650; }
+.more { font-size: .72rem; color: var(--muted); padding-left: 4px; }
+.dots { display: none; gap: 3px; flex-wrap: wrap; }
+.dots span { width: 6px; height: 6px; border-radius: 50%; }
+.list { display: flex; flex-direction: column; gap: 6px; max-width: 900px; }
+.list h2 { font-size: .95rem; margin: 18px 0 4px; color: var(--accent); text-transform: capitalize; }
+.card { display: flex; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; cursor: pointer; align-items: stretch; }
+.card:hover { border-color: var(--accent); }
+.card .bar { width: 4px; border-radius: 4px; flex: none; }
+.card .when { width: 64px; flex: none; font-size: .8rem; color: var(--muted); }
+.card .when b { display: block; color: var(--text); font-size: .95rem; }
+.card .t { font-weight: 600; }
+.card .m { font-size: .82rem; color: var(--muted); margin-top: 2px; }
+.card .thumb { width: 72px; height: 54px; object-fit: cover; border-radius: 8px; flex: none; }
+.empty { color: var(--muted); padding: 30px 0; text-align: center; }
+.errors { margin: 0 20px 10px; padding: 8px 12px; border-radius: 10px; background: rgba(239,68,68,.12); color: #f87171; font-size: .85rem; display: none; }
+#daylist { margin-top: 14px; display: none; }
+/* Fenêtre de détail */
+.overlay { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; align-items: center; justify-content: center; padding: 16px; z-index: 10; }
+.overlay.open { display: flex; }
+.modal { background: var(--panel); border-radius: 18px; width: min(620px, 100%); max-height: 92vh; overflow: auto; box-shadow: var(--shadow); border: 1px solid var(--line); }
+.modal .hero { height: 170px; background-size: cover; background-position: center; border-radius: 18px 18px 0 0; }
+.modal .hero.plain { height: 10px; }
+.modal .body { padding: 18px 22px 22px; }
+.modal h2 { margin: 6px 0 10px; font-size: 1.35rem; line-height: 1.25; }
+.badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.badge { font-size: .72rem; font-weight: 600; padding: 3px 9px; border-radius: 999px; color: #fff; }
+.badge.free { background: #16a34a; }
+.row { display: flex; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); font-size: .92rem; }
+.row .ic { width: 22px; flex: none; text-align: center; }
+.row .v { flex: 1; }
+.row .v small { color: var(--muted); display: block; }
+.row a { color: #60a5fa; }
+.desc { white-space: pre-line; line-height: 1.5; font-size: .93rem; padding: 10px 0 6px; border-top: 1px solid var(--line); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.actions .primary { background: var(--accent); color: #111; border-color: var(--accent); font-weight: 600; }
+.close { float: right; margin: 10px 12px 0 0; position: sticky; top: 10px; }
+footer { color: var(--muted); font-size: .78rem; padding: 0 20px 24px; }
+footer a { color: inherit; }
+@media (max-width: 720px) {
+  header, .toolbar, .chips, main, footer { padding-left: 12px; padding-right: 12px; }
+  .day { min-height: 54px; padding: 4px; align-items: center; }
+  .ev-chip, .more { display: none; }
+  .dots { display: flex; justify-content: center; }
+  .day.sel { outline: 2px solid var(--accent); outline-offset: -2px; }
+  #daylist { display: block; }
+  .month-title { min-width: 0; }
+  input[type=search] { min-width: 0; flex: 1; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="logo">🎪</span><span>Sorties autour de chez moi<div class="sub" id="sub">Chargement…</div></span></h1>
+  <div class="spacer"></div>
+  <button id="refresh" title="Relancer la récupération des sources">⟳ Actualiser</button>
+</header>
+<div class="toolbar">
+  <button class="icon" id="prev" aria-label="Mois précédent">‹</button>
+  <div class="month-title" id="title"></div>
+  <button class="icon" id="next" aria-label="Mois suivant">›</button>
+  <button id="todayBtn">Aujourd'hui</button>
+  <div class="seg"><button id="vMonth" class="on">Mois</button><button id="vList">Liste</button></div>
+  <div class="spacer"></div>
+  <input type="search" id="q" placeholder="Rechercher (concert, Noël, Vienne…)">
+</div>
+<div class="chips" id="chips"></div>
+<div class="errors" id="errors"></div>
+<main>
+  <div id="view"></div>
+  <div id="daylist" class="list"></div>
+</main>
+<footer>
+  Données ouvertes : <a href="https://www.datatourisme.fr" target="_blank" rel="noopener">DATAtourisme</a> (Licence Ouverte 2.0),
+  <a href="https://mobilizon.org" target="_blank" rel="noopener">Mobilizon</a> et agendas publics ·
+  <a href="agenda.ics">agenda.ics</a> (abonnement pour Home Assistant ou un autre agenda)
+</footer>
+
+<div class="overlay" id="overlay"><div class="modal" id="modal" role="dialog" aria-modal="true"></div></div>
+
+<script>
+const PALETTE = { "Noël": "#dc2626", "Brocante": "#a16207", "Jeu": "#0ea5e9", "Marché": "#16a34a", "Vente": "#16a34a", "Foire / salon": "#0d9488", "Festival": "#db2777",
+  "Concert": "#9333ea", "Spectacle": "#c026d3", "Théâtre": "#a21caf", "Danse": "#c026d3", "Cinéma": "#7c3aed",
+  "Culture": "#6366f1", "Exposition": "#4f46e5", "Visite": "#0284c7", "Visite guidée": "#0284c7",
+  "Sport": "#ea580c", "Compétition": "#ea580c", "Nature": "#65a30d", "Atelier": "#0891b2", "Enfants": "#e11d48",
+  "Fête": "#f59e0b", "Animation": "#f59e0b", "Fête traditionnelle": "#d97706", "Dégustation": "#b45309",
+  "Gastronomie": "#b45309", "Conférence": "#475569", "Rencontre": "#475569" };
+const OTHER = "#64748b";
+const JOURS = ["dimanche","lundi","mardi","mercredi","jeudi","vendredi","samedi"];
+const MOIS = ["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"];
+let DATA = { events: [] }, cursor = new Date(), view = "month", selDay = null, hidden = new Set(), query = "";
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ymd = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+const parseDay = s => { const [y,m,d] = s.slice(0,10).split("-").map(Number); return new Date(y, m-1, d); };
+const hm = ev => ev.journee ? "" : ev.debut.slice(11,16).replace(":", "h");
+const mainCat = ev => (ev.categories || []).find(c => PALETTE[c] && c !== "Vente") || (ev.categories || [])[0] || "Autre";
+const color = ev => PALETTE[mainCat(ev)] || OTHER;
+const isLong = ev => ev.journee && ev.fin.slice(0,10) !== ev.debut.slice(0,10);
+const longDate = d => `${JOURS[d.getDay()]} ${d.getDate()} ${MOIS[d.getMonth()]}`;
+
+function visible() {
+  const q = query.trim().toLowerCase();
+  return DATA.events.filter(ev => !hidden.has(mainCat(ev)) &&
+    (!q || [ev.titre, ev.commune, ev.lieu, ev.description, ...(ev.categories||[])].join(" ").toLowerCase().includes(q)));
+}
+function eventsOn(day, list) {
+  const k = ymd(day);
+  return list.filter(ev => ev.debut.slice(0,10) <= k && ev.fin.slice(0,10) >= k)
+    .sort((a,b) => (isLong(a) - isLong(b)) || a.debut.localeCompare(b.debut));
+}
+
+async function load() {
+  const r = await fetch("events.json", { cache: "no-store" });
+  DATA = await r.json();
+  const n = DATA.events.length, up = DATA.updated ? new Date(DATA.updated) : null;
+  $("sub").textContent = `${n} sortie${n > 1 ? "s" : ""} · ` + (up ? `mise à jour le ${up.getDate()} ${MOIS[up.getMonth()]} à ${String(up.getHours()).padStart(2,"0")}h${String(up.getMinutes()).padStart(2,"0")}` : "mise à jour en cours…");
+  const errs = DATA.errors || [];
+  $("errors").style.display = errs.length ? "block" : "none";
+  $("errors").innerHTML = errs.map(esc).join("<br>");
+  renderChips(); render();
+}
+
+function renderChips() {
+  const counts = {};
+  DATA.events.forEach(ev => counts[mainCat(ev)] = (counts[mainCat(ev)] || 0) + 1);
+  $("chips").innerHTML = Object.entries(counts).sort((a,b) => b[1]-a[1]).map(([c,n]) =>
+    `<span class="chip ${hidden.has(c) ? "off" : ""}" data-cat="${esc(c)}"><span class="dot" style="background:${PALETTE[c]||OTHER}"></span>${esc(c)} · ${n}</span>`).join("");
+  document.querySelectorAll(".chip").forEach(el => el.onclick = () => {
+    const c = el.dataset.cat; hidden.has(c) ? hidden.delete(c) : hidden.add(c); renderChips(); render(); });
+}
+
+function render() {
+  $("vMonth").classList.toggle("on", view === "month");
+  $("vList").classList.toggle("on", view === "list");
+  $("title").textContent = view === "month" ? `${MOIS[cursor.getMonth()]} ${cursor.getFullYear()}` : "Prochaines sorties";
+  $("prev").style.visibility = $("next").style.visibility = view === "month" ? "visible" : "hidden";
+  view === "month" ? renderMonth() : renderList();
+}
+
+function renderMonth() {
+  const list = visible(), today = ymd(new Date());
+  const first = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
+  const start = new Date(first); start.setDate(1 - ((first.getDay() + 6) % 7));
+  let html = '<div class="grid">' + ["lun.","mar.","mer.","jeu.","ven.","sam.","dim."].map(d => `<div class="dow">${d}</div>`).join("");
+  for (let i = 0; i < 42; i++) {
+    const d = new Date(start); d.setDate(start.getDate() + i);
+    if (i === 35 && d.getMonth() !== cursor.getMonth()) break;
+    const k = ymd(d), all = eventsOn(d, list);
+    // Les sorties sur plusieurs jours n'apparaissent qu'à leur début et en début de semaine
+    const evs = all.filter(ev => !isLong(ev) || ev.debut.slice(0,10) === k || d.getDay() === 1 || i === 0);
+    const cls = ["day", d.getMonth() !== cursor.getMonth() && "out", k === today && "today", k < today && "past", k === selDay && "sel"].filter(Boolean).join(" ");
+    const chips = evs.slice(0, 3).map(ev => isLong(ev)
+      ? `<div class="ev-chip long" style="border-color:${color(ev)}" data-uid="${esc(ev.uid)}" title="${esc(ev.titre)}">${esc(ev.titre)} <span style="opacity:.6">→ ${parseDay(ev.fin).getDate()}/${parseDay(ev.fin).getMonth()+1}</span></div>`
+      : `<div class="ev-chip" style="background:${color(ev)}" data-uid="${esc(ev.uid)}" title="${esc(ev.titre)}">${hm(ev) ? `<b>${hm(ev)}</b> ` : ""}${esc(ev.titre)}</div>`).join("");
+    const more = evs.length > 3 ? `<div class="more">+ ${evs.length - 3} autre${evs.length > 4 ? "s" : ""}</div>` : "";
+    const dots = all.slice(0, 6).map(ev => `<span style="background:${color(ev)}"></span>`).join("");
+    html += `<div class="${cls}" data-day="${k}"><div class="num">${d.getDate()}</div>${chips}${more}<div class="dots">${dots}</div></div>`;
+  }
+  $("view").innerHTML = html + "</div>";
+  document.querySelectorAll(".day").forEach(el => el.onclick = e => {
+    if (e.target.dataset.uid) return openEvent(e.target.dataset.uid);
+    selDay = el.dataset.day; renderMonth();
+  });
+  renderDayList(list);
+}
+
+function renderDayList(list) {
+  const box = $("daylist");
+  if (!selDay) { box.innerHTML = '<div class="empty">Touchez un jour pour voir ses sorties.</div>'; return; }
+  const d = parseDay(selDay), evs = eventsOn(d, list);
+  box.innerHTML = `<h2>${longDate(d)}</h2>` + (evs.length ? evs.map(card).join("") : '<div class="empty">Rien ce jour-là.</div>');
+  bindCards(box);
+}
+
+function card(ev) {
+  const d = parseDay(ev.debut), end = parseDay(ev.fin);
+  const when = isLong(ev) ? `<b>${d.getDate()}/${d.getMonth()+1}</b>→ ${end.getDate()}/${end.getMonth()+1}` : `<b>${hm(ev) || "journée"}</b>${JOURS[d.getDay()].slice(0,3)}. ${d.getDate()}`;
+  const where = [ev.commune || ev.lieu, ev.distance_km != null ? `${ev.distance_km} km` : ""].filter(Boolean).join(" · ");
+  const thumb = ev.image ? `<img class="thumb" src="${esc(ev.image)}" alt="" loading="lazy">` : "";
+  return `<div class="card" data-uid="${esc(ev.uid)}"><div class="bar" style="background:${color(ev)}"></div><div class="when">${when}</div>
+    <div style="flex:1;min-width:0"><div class="t">${esc(ev.titre)}</div><div class="m">${esc(where)} · ${esc((ev.categories||[]).join(", ") || ev.source)}</div></div>${thumb}</div>`;
+}
+function bindCards(root) { root.querySelectorAll(".card").forEach(el => el.onclick = () => openEvent(el.dataset.uid)); }
+
+function renderList() {
+  const list = visible(), today = ymd(new Date());
+  const ongoing = list.filter(ev => isLong(ev) && ev.debut.slice(0,10) < today && ev.fin.slice(0,10) >= today);
+  const rest = list.filter(ev => !ongoing.includes(ev) && ev.fin.slice(0,10) >= today).sort((a,b) => a.debut.localeCompare(b.debut));
+  let html = '<div class="list">';
+  if (ongoing.length) html += `<h2>En ce moment</h2>` + ongoing.map(card).join("");
+  let cur = "";
+  rest.forEach(ev => {
+    const k = ev.debut.slice(0,10);
+    if (k !== cur) { cur = k; html += `<h2>${k === today ? "Aujourd'hui" : longDate(parseDay(k))}</h2>`; }
+    html += card(ev);
+  });
+  if (!ongoing.length && !rest.length) html += '<div class="empty">Aucune sortie ne correspond.</div>';
+  $("view").innerHTML = html + "</div>";
+  $("daylist").innerHTML = "";
+  bindCards($("view"));
+}
+
+function openEvent(uid) {
+  const ev = DATA.events.find(e => e.uid === uid); if (!ev) return;
+  const d1 = new Date(ev.debut), d2 = new Date(ev.fin);
+  let when;
+  if (isLong(ev)) when = `Du ${longDate(parseDay(ev.debut))} au ${longDate(parseDay(ev.fin))}`;
+  else if (ev.journee) when = longDate(parseDay(ev.debut)).replace(/^./, c => c.toUpperCase()) + " · toute la journée";
+  else when = longDate(d1).replace(/^./, c => c.toUpperCase()) + ` · ${hm(ev)} – ${ev.fin.slice(11,16).replace(":", "h")}`;
+  const map = ev.lat != null ? `https://www.openstreetmap.org/?mlat=${ev.lat}&mlon=${ev.lon}#map=16/${ev.lat}/${ev.lon}` : "";
+  const name = ev.lieu && !(ev.adresse || "").includes(ev.lieu.split(",")[0]) ? ev.lieu.split(",")[0] : "";
+  const place = [name, ev.adresse || ev.lieu || ev.commune].filter(Boolean).map(esc).join("<br>");
+  const rows = [];
+  rows.push(row("🗓️", esc(when)));
+  if (place || ev.commune) rows.push(row("📍", `${place}${ev.distance_km != null ? `<small>à ${ev.distance_km} km de la maison${map ? ` · <a href="${map}" target="_blank" rel="noopener">voir sur la carte</a>` : ""}</small>` : ""}`));
+  if (ev.prix && ev.prix.length) rows.push(row("🎟️", ev.prix.map(esc).join("<br>")));
+  else if (ev.gratuit) rows.push(row("🎟️", "Gratuit"));
+  if (ev.telephone) rows.push(row("📞", `<a href="tel:${esc(ev.telephone.replace(/\s/g,""))}">${esc(ev.telephone)}</a>`));
+  if (ev.email) rows.push(row("✉️", `<a href="mailto:${esc(ev.email)}">${esc(ev.email)}</a>`));
+  if (ev.url && ev.url !== ev.fiche) rows.push(row("🔗", `<a href="${esc(ev.url)}" target="_blank" rel="noopener">${esc(ev.url.replace(/^https?:\/\//, "").replace(/\/$/, ""))}</a>`));
+  const badges = (ev.categories || []).map(c => `<span class="badge" style="background:${PALETTE[c]||OTHER}">${esc(c)}</span>`).join("") +
+                 (ev.gratuit ? '<span class="badge free">Gratuit</span>' : "");
+  $("modal").innerHTML = `<button class="close icon" id="closeBtn" aria-label="Fermer">✕</button>
+    <div class="hero ${ev.image ? "" : "plain"}" style="${ev.image ? `background-image:url('${esc(ev.image)}')` : `background:${color(ev)}`}"></div>
+    <div class="body"><div class="badges">${badges}</div><h2>${esc(ev.titre)}</h2>
+    ${rows.join("")}
+    ${ev.description ? `<div class="desc">${esc(ev.description)}</div>` : ""}
+    <div class="actions">
+      <a class="btn primary" href="event.ics?uid=${encodeURIComponent(ev.uid)}">＋ Ajouter à mon agenda</a>
+      ${map ? `<a class="btn" href="${map}" target="_blank" rel="noopener">🗺️ Itinéraire / carte</a>` : ""}
+      ${ev.fiche ? `<a class="btn" href="${esc(ev.fiche)}" target="_blank" rel="noopener">Fiche ${esc(ev.source)}</a>` : ""}
+    </div>
+    <div class="sub" style="margin-top:12px">Source : ${esc(ev.source)}</div></div>`;
+  $("overlay").classList.add("open");
+  $("closeBtn").onclick = closeModal;
+}
+const row = (ic, v) => `<div class="row"><div class="ic">${ic}</div><div class="v">${v}</div></div>`;
+function closeModal() { $("overlay").classList.remove("open"); }
+
+$("overlay").onclick = e => { if (e.target.id === "overlay") closeModal(); };
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeModal(); });
+$("prev").onclick = () => { cursor = new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1); selDay = null; render(); };
+$("next").onclick = () => { cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1); selDay = null; render(); };
+$("todayBtn").onclick = () => { cursor = new Date(); selDay = ymd(new Date()); view = "month"; render(); };
+$("vMonth").onclick = () => { view = "month"; render(); };
+$("vList").onclick = () => { view = "list"; render(); };
+$("q").oninput = e => { query = e.target.value; render(); };
+$("refresh").onclick = async () => {
+  $("refresh").disabled = true; $("sub").textContent = "Actualisation en cours…";
+  await fetch("refresh", { method: "POST" });
+  setTimeout(async () => { await load(); $("refresh").disabled = false; }, 15000);
+};
+selDay = ymd(new Date());
+load().catch(err => { $("sub").textContent = "Impossible de charger les sorties : " + err; });
+</script>
+</body>
+</html>
