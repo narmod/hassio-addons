@@ -223,12 +223,21 @@ def src_datatourisme(cfg, lat, lon, start, stop) -> list:
         data = http_json(url, headers=headers)
         pages += 1
         for obj in data.get("objects", []):
+            if not cfg.get("marches_hebdomadaires", False) and is_weekly_market(obj):
+                continue
             out.extend(datatourisme_object(obj, start, stop))
         url = (data.get("meta") or {}).get("next")
         if url and url.startswith("/"):
             url = "https://api.datatourisme.fr" + url
         time.sleep(0.3)
     return out
+
+
+def is_weekly_market(obj) -> bool:
+    """Marché ordinaire répété chaque semaine (pas un marché de Noël ponctuel)."""
+    if "Market" not in as_list(obj.get("type")):
+        return False
+    return any(isinstance(p, dict) and p.get("appliesOnDay") for p in as_list(obj.get("takesPlaceAt")))
 
 
 def datatourisme_object(obj, start, stop) -> list:
@@ -269,6 +278,23 @@ def datatourisme_object(obj, start, stop) -> list:
         if d2 < start or d1 > stop:
             continue
         t1, t2 = parse_time(period.get("startTime")), parse_time(period.get("endTime"))
+        days = {WEEKDAYS[d.get("key")] for d in as_list(period.get("appliesOnDay"))
+                if isinstance(d, dict) and d.get("key") in WEEKDAYS}
+        if days and d2 > d1:
+            # Rendez-vous récurrent (ex. marché tous les samedis) : une occurrence par jour concerné
+            day = max(d1, start)
+            while day <= min(d2, stop) and len(events) < 30:
+                if day.weekday() in days:
+                    if t1:
+                        s = dt.datetime.combine(day, t1, TZ)
+                        e = dt.datetime.combine(day, t2, TZ) if t2 and t2 > t1 else s + dt.timedelta(hours=2)
+                        events.append(make_event("DATAtourisme", title, s, e, False, lieu, commune, url,
+                                                 description, lat, lon, obj.get("uuid", "")))
+                    else:
+                        events.append(make_event("DATAtourisme", title, day, day, True, lieu, commune, url,
+                                                 description, lat, lon, obj.get("uuid", "")))
+                day += dt.timedelta(days=1)
+            continue
         if d1 == d2 and t1:
             s = dt.datetime.combine(d1, t1, TZ)
             e = dt.datetime.combine(d2, t2, TZ) if t2 and t2 > t1 else s + dt.timedelta(hours=2)
@@ -280,6 +306,10 @@ def datatourisme_object(obj, start, stop) -> list:
         if len(events) >= 30:
             break
     return events
+
+
+WEEKDAYS = {"Monday": 0, "Tuesday": 1, "Wednesday": 2, "Thursday": 3, "Friday": 4,
+            "Saturday": 5, "Sunday": 6}
 
 
 MOBILIZON_QUERY = """
@@ -443,7 +473,7 @@ def load_options() -> dict:
         with open(OPTIONS_FILE, encoding="utf-8") as fh:
             return json.load(fh)
     except FileNotFoundError:
-        return {"rayon_km": 15, "jours": 60, "mobilizon": True,
+        return {"rayon_km": 25, "marches_hebdomadaires": False, "jours": 60, "mobilizon": True,
                 "mobilizon_instance": "https://mobilizon.fr", "musees_isere": False,
                 "ics_urls": [], "heure_mise_a_jour": 4}
 
@@ -489,7 +519,7 @@ def refresh() -> None:
     today = dt.datetime.now(TZ).date()
     stop = today + dt.timedelta(days=int(cfg.get("jours", 60)))
     lat, lon = home_position(cfg)
-    rayon = float(cfg.get("rayon_km", 15))
+    rayon = float(cfg.get("rayon_km", 25))
 
     jobs = []
     if cfg.get("datatourisme_api_key"):
@@ -657,6 +687,8 @@ def build_page() -> str:
             f'<div class="ev"><div class="t">{title}</div>'
             f'<div class="m">{html.escape(" · ".join(x for x in (when, where) if x))}{dist} · <span>{html.escape(ev["source"])}</span></div>'
             f'<div class="d">{html.escape(ev["description"][:280])}</div></div>')
+    if updated:
+        updated = dt.datetime.fromisoformat(updated).strftime("%d/%m à %H:%M")
     err_html = "".join(f"<li>{html.escape(e)}</li>" for e in errors)
     src_html = ", ".join(f"{html.escape(k)} : {v}" for k, v in sources.items()) or "aucune"
     return f"""<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">

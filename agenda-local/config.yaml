@@ -17,7 +17,8 @@ panel_title: Sorties
 panel_admin: false
 options:
   datatourisme_api_key: ""
-  rayon_km: 15
+  rayon_km: 25
+  marches_hebdomadaires: false
   jours: 60
   mobilizon: true
   mobilizon_instance: https://mobilizon.fr
@@ -29,6 +30,7 @@ schema:
   latitude: float?
   longitude: float?
   rayon_km: int(1,100)
+  marches_hebdomadaires: bool
   jours: int(1,180)
   mobilizon: bool
   mobilizon_instance: url

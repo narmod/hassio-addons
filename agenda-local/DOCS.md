@@ -18,7 +18,10 @@ de Home Assistant.
 - `datatourisme_api_key` : clé créée sur datatourisme.fr (*Utiliser les données*).
 - `latitude` / `longitude` : facultatifs ; par défaut, la position de la maison
   définie dans Home Assistant.
-- `rayon_km` : rayon de recherche (15 km par défaut).
+- `rayon_km` : rayon de recherche (25 km par défaut).
+- `marches_hebdomadaires` : ajoute les marchés ordinaires de chaque semaine
+  (désactivé par défaut : autour de Vienne, ils représentent la grande majorité
+  des fiches DATAtourisme et noient les vraies sorties).
 - `jours` : nombre de jours à venir (60 par défaut).
 - `mobilizon`, `mobilizon_instance` : recherche Mobilizon (globale, via l'instance indiquée).
 - `musees_isere` : ajoute les agendas des musées départementaux de l'Isère.
