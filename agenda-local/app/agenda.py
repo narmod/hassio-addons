@@ -34,13 +34,19 @@ from zoneinfo import ZoneInfo
 TZ = ZoneInfo("Europe/Paris")
 OPTIONS_FILE = "/data/options.json"
 CACHE_FILE = "/data/events.json"
+SETTINGS_FILE = "/data/settings.json"   # réglages faits dans l'app (prioritaires)
+FAVORIS_FILE = "/data/favoris.json"
+GEO_FILE = "/data/geo_location.json"    # entités geo_location publiées dans HA
 PORT = 8765
-INDEX_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "www", "index.html")
-USER_AGENT = "agenda-autour-de-chez-moi/0.1 (Home Assistant app)"
+WWW_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "www")
+INDEX_FILE = os.path.join(WWW_DIR, "index.html")
+USER_AGENT = "agenda-autour-de-chez-moi/0.2 (Home Assistant app)"
+GEO_SOURCE = "agenda_local"             # pour la carte HA : geo_location_sources: [agenda_local]
+GEO_MAX = 80
 SENSOR = "sensor.agenda_autour_de_chez_moi"
 DATATOURISME_PAGES_MAX = 15  # 15 x 100 objets, très loin des 1000 requêtes/h
 
-STATE: dict = {"events": [], "updated": None, "errors": [], "sources": {}}
+STATE: dict = {"events": [], "updated": None, "errors": [], "sources": {}, "lieu": None, "festivals": []}
 LOCK = threading.Lock()
 
 
@@ -58,15 +64,17 @@ def http_get(url: str, headers: dict | None = None, timeout: int = 60) -> bytes:
         return resp.read()
 
 
-def http_json(url: str, headers: dict | None = None, data: dict | None = None):
+def http_json(url: str, headers: dict | None = None, data: dict | None = None,
+              method: str | None = None, timeout: int = 60):
     hdrs = {"User-Agent": USER_AGENT, "Accept": "application/json", **(headers or {})}
     body = None
     if data is not None:
         body = json.dumps(data).encode()
         hdrs["Content-Type"] = "application/json"
-    req = urllib.request.Request(url, data=body, headers=hdrs)
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    req = urllib.request.Request(url, data=body, headers=hdrs, method=method)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = resp.read().decode("utf-8")
+        return json.loads(raw) if raw.strip() else None
 
 
 def text(value) -> str:
@@ -361,6 +369,7 @@ TYPES_FR = {
     "Parade": "Défilé", "Carnival": "Carnaval", "OpenDay": "Portes ouvertes", "Reading": "Lecture",
     "ScreeningEvent": "Cinéma", "DanceEvent": "Danse", "Game": "Jeu", "Tasting": "Dégustation",
     "TraditionalCelebration": "Fête traditionnelle", "VolunteeringEvent": "Bénévolat",
+    "GarageSale": "Brocante", "BricABrac": "Brocante", "FleaMarket": "Brocante",
 }
 
 # Les fiches sont souvent mal typées (ex. « Réveillon dansant » classé SportsEvent) :
@@ -501,6 +510,57 @@ def src_musees_isere(cfg, lat, lon, start, stop) -> list:
     return out
 
 
+FESTIVALS_CSV = "https://www.data.gouv.fr/api/1/datasets/r/47ac11c2-8a00-46a7-9fa8-9b802643f975"
+
+
+def norm_key(k: str) -> str:
+    k = unicodedata.normalize("NFKD", k or "").encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "_", k).strip("_")
+
+
+def src_festivals(lat, lon, rayon) -> list:
+    """Liste des festivals en France (ministère de la Culture, Licence Ouverte 2.0).
+
+    Pas de dates précises (seulement une période, ex. « Saison estivale ») : ces
+    festivals sont affichés à part, pas dans le calendrier.
+    """
+    import csv
+    import io
+    raw = http_get(FESTIVALS_CSV, timeout=120).decode("utf-8-sig", "replace")
+    sample = raw[:5000]
+    delim = ";" if sample.count(";") > sample.count(",") else ","
+    out = []
+    for rec in csv.DictReader(io.StringIO(raw), delimiter=delim):
+        rec = {norm_key(k): (v or "").strip() for k, v in rec.items() if k}
+        geo = pick(rec, "geocodage", "geo_point", "coordonnees")
+        m = re.match(r"\s*\[?\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)", geo or "")
+        if not m:
+            continue
+        flat, flon = float(m.group(1)), float(m.group(2))
+        d = distance_km(lat, lon, flat, flon)
+        if d > rayon:
+            continue
+        nom = pick(rec, "nom_du_festival", "nom")
+        if not nom:
+            continue
+        site = pick(rec, "site_internet") or ""
+        if site and not site.startswith("http"):
+            site = "https://" + site
+        out.append({
+            "nom": nom,
+            "commune": pick(rec, "commune_principale", "commune") or "",
+            "periode": pick(rec, "periode_principale", "periode") or "",
+            "discipline": pick(rec, "discipline_dominante", "discipline") or "",
+            "sous_categorie": pick(rec, "sous_categorie_spectacle_vivant", "sous_categorie_musique",
+                                   "sous_categorie") or "",
+            "site": site,
+            "email": pick(rec, "adresse_e_mail", "email") or "",
+            "lat": flat, "lon": flon, "distance_km": round(d, 1),
+        })
+    out.sort(key=lambda f: f["distance_km"])
+    return out
+
+
 def unfold_ics(raw: str) -> list:
     lines = []
     for line in raw.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
@@ -570,17 +630,130 @@ def src_ics(url, start, stop) -> list:
 # Rafraîchissement
 # --------------------------------------------------------------------------
 
-def load_options() -> dict:
+DEFAULTS = {"rayon_km": 25, "marches_hebdomadaires": False, "jours": 60, "mobilizon": True,
+            "mobilizon_instance": "https://mobilizon.fr", "musees_isere": False, "festivals": True,
+            "ics_urls": [], "heure_mise_a_jour": 4, "carte_ha": True, "carte_ha_jours": 14,
+            "categories_exclues": [], "mots_exclus": [], "sorties_masquees": {}}
+# Réglages modifiables depuis l'écran « Réglages » de l'app
+SETTING_KEYS = {"rayon_km", "jours", "lieu", "marches_hebdomadaires", "mobilizon", "musees_isere",
+                "festivals", "ics_urls", "carte_ha", "carte_ha_jours", "categories_exclues",
+                "mots_exclus", "sorties_masquees"}
+
+
+def read_json(path, default):
     try:
-        with open(OPTIONS_FILE, encoding="utf-8") as fh:
+        with open(path, encoding="utf-8") as fh:
             return json.load(fh)
-    except FileNotFoundError:
-        return {"rayon_km": 25, "marches_hebdomadaires": False, "jours": 60, "mobilizon": True,
-                "mobilizon_instance": "https://mobilizon.fr", "musees_isere": False,
-                "ics_urls": [], "heure_mise_a_jour": 4}
+    except (OSError, ValueError):
+        return default
 
 
-def ha_api(path: str, data: dict | None = None):
+def write_json(path, data) -> None:
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, ensure_ascii=False)
+    os.replace(tmp, path)
+
+
+def load_options() -> dict:
+    cfg = dict(DEFAULTS)
+    cfg.update(read_json(OPTIONS_FILE, {}))
+    cfg.update({k: v for k, v in read_json(SETTINGS_FILE, {}).items() if k in SETTING_KEYS})
+    return cfg
+
+
+def clean_settings(data: dict) -> dict:
+    """Valide ce qui arrive de l'écran Réglages."""
+    out = {}
+    if "rayon_km" in data:
+        out["rayon_km"] = max(1, min(100, int(data["rayon_km"])))
+    if "jours" in data:
+        out["jours"] = max(1, min(180, int(data["jours"])))
+    if "carte_ha_jours" in data:
+        out["carte_ha_jours"] = max(1, min(60, int(data["carte_ha_jours"])))
+    for k in ("marches_hebdomadaires", "mobilizon", "musees_isere", "festivals", "carte_ha"):
+        if k in data:
+            out[k] = bool(data[k])
+    if "ics_urls" in data:
+        urls = data["ics_urls"]
+        if isinstance(urls, str):
+            urls = urls.split()
+        out["ics_urls"] = [u.strip() for u in urls if re.match(r"^(https?|webcal)://\S+$", u.strip())][:20]
+        out["ics_urls"] = [re.sub(r"^webcal://", "https://", u) for u in out["ics_urls"]]
+    if "categories_exclues" in data:
+        out["categories_exclues"] = [str(c)[:40] for c in data["categories_exclues"]][:60]
+    if "mots_exclus" in data:
+        mots = data["mots_exclus"]
+        if isinstance(mots, str):
+            mots = re.split(r"[,;\n]", mots)
+        out["mots_exclus"] = [m.strip()[:40] for m in mots if m.strip()][:50]
+    if "sorties_masquees" in data and isinstance(data["sorties_masquees"], dict):
+        out["sorties_masquees"] = {str(k)[:60]: str(v)[:120] for k, v in data["sorties_masquees"].items()}
+    if "lieu" in data:
+        lieu = data["lieu"]
+        if not lieu:
+            out["lieu"] = None  # retour à la maison
+        else:
+            lat, lon = float(lieu["lat"]), float(lieu["lon"])
+            if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                raise ValueError("coordonnées invalides")
+            out["lieu"] = {"nom": str(lieu.get("nom") or "Lieu choisi")[:80], "lat": lat, "lon": lon}
+    return out
+
+
+def save_settings(data: dict) -> dict:
+    current = read_json(SETTINGS_FILE, {})
+    current.update(clean_settings(data))
+    write_json(SETTINGS_FILE, current)
+    return current
+
+
+def masked_reason(ev: dict, cfg: dict) -> str:
+    """Pourquoi une sortie est masquée par les réglages ('' si elle est affichée)."""
+    if ev["uid"] in (cfg.get("sorties_masquees") or {}):
+        return "masquée"
+    excl = set(cfg.get("categories_exclues") or [])
+    cats = ev.get("categories") or ["Autre"]
+    if excl and all(c in excl for c in cats):
+        return "catégorie"
+    title = norm_title(ev["titre"])
+    for mot in cfg.get("mots_exclus") or []:
+        if mot and norm_title(mot) in title:
+            return f"mot « {mot} »"
+    return ""
+
+
+def shown_events(cfg: dict | None = None) -> list:
+    """Sorties à publier (calendrier HA, capteur, carte HA) : sans celles masquées."""
+    cfg = cfg or load_options()
+    with LOCK:
+        events = list(STATE["events"])
+    return [e for e in events if not masked_reason(e, cfg)]
+
+
+def search_communes(q: str) -> list:
+    """Recherche de commune (API Découpage administratif, geo.api.gouv.fr, Licence Ouverte)."""
+    q = q.strip()
+    if len(q) < 2:
+        return []
+    params = {"fields": "nom,centre,codesPostaux,codeDepartement", "limit": "8", "boost": "population"}
+    if re.fullmatch(r"\d{5}", q):
+        params["codePostal"] = q
+    else:
+        params["nom"] = q
+    data = http_json("https://geo.api.gouv.fr/communes?" + urllib.parse.urlencode(params), timeout=15)
+    out = []
+    for c in data or []:
+        coords = (c.get("centre") or {}).get("coordinates") or []
+        if len(coords) != 2:
+            continue
+        cps = c.get("codesPostaux") or []
+        out.append({"nom": c.get("nom"), "cp": cps[0] if cps else "", "dep": c.get("codeDepartement", ""),
+                    "lat": coords[1], "lon": coords[0]})
+    return out
+
+
+def ha_api(path: str, data: dict | None = None, method: str | None = None):
     token = os.environ.get("SUPERVISOR_TOKEN")
     if not token:
         # s6-overlay ne transmet pas toujours l'environnement du conteneur au processus
@@ -593,16 +766,37 @@ def ha_api(path: str, data: dict | None = None):
         log("jeton Supervisor introuvable : pas d'accès à Home Assistant")
         return None
     return http_json(f"http://supervisor/core/api{path}",
-                     headers={"Authorization": f"Bearer {token}"}, data=data)
+                     headers={"Authorization": f"Bearer {token}"}, data=data, method=method)
+
+
+HOME: dict = {}
 
 
 def home_position(cfg) -> tuple[float, float]:
     if cfg.get("latitude") is not None and cfg.get("longitude") is not None:
         return float(cfg["latitude"]), float(cfg["longitude"])
-    conf = ha_api("/config")
+    conf = None
+    try:
+        conf = ha_api("/config")
+    except Exception as err:
+        log(f"position de la maison non lue : {err}")
     if conf:
-        return float(conf["latitude"]), float(conf["longitude"])
+        HOME.update(lat=float(conf["latitude"]), lon=float(conf["longitude"]),
+                    nom=conf.get("location_name") or "Maison")
+        return HOME["lat"], HOME["lon"]
+    if HOME:
+        return HOME["lat"], HOME["lon"]
     raise RuntimeError("position de la maison inconnue (renseigner latitude/longitude)")
+
+
+def search_position(cfg) -> dict:
+    """Centre de la recherche : lieu choisi dans les Réglages, sinon la maison."""
+    lieu = cfg.get("lieu")
+    if lieu and lieu.get("lat") is not None:
+        return {"nom": lieu.get("nom") or "Lieu choisi", "lat": float(lieu["lat"]),
+                "lon": float(lieu["lon"]), "maison": False}
+    lat, lon = home_position(cfg)
+    return {"nom": "la maison", "lat": lat, "lon": lon, "maison": True}
 
 
 def event_day(ev, key) -> dt.date:
@@ -628,8 +822,10 @@ def refresh() -> None:
     cfg = load_options()
     today = dt.datetime.now(TZ).date()
     stop = today + dt.timedelta(days=int(cfg.get("jours", 60)))
-    lat, lon = home_position(cfg)
+    pos = search_position(cfg)
+    lat, lon = pos["lat"], pos["lon"]
     rayon = float(cfg.get("rayon_km", 25))
+    log(f"recherche autour de {pos['nom']} ({lat:.4f}, {lon:.4f}), {rayon:g} km, {cfg.get('jours')} jours")
 
     jobs = []
     if cfg.get("datatourisme_api_key"):
@@ -664,12 +860,22 @@ def refresh() -> None:
     if not cfg.get("datatourisme_api_key"):
         errors.append("DATAtourisme : clé API non renseignée (onglet Configuration de l'app)")
 
+    festivals = []
+    if cfg.get("festivals", True):
+        try:
+            festivals = src_festivals(lat, lon, rayon)
+            log(f"Festivals (ministère de la Culture) : {len(festivals)}")
+        except Exception as err:
+            errors.append(f"Festivals : {err}")
+            log(f"Festivals : ERREUR {err}")
+
     events = dedupe(events)
     for ev in events:
         categorize(ev)
     with LOCK:
         STATE.update(events=events, updated=dt.datetime.now(TZ).isoformat(timespec="seconds"),
-                     errors=errors, sources=sources)
+                     errors=errors, sources=sources, festivals=festivals,
+                     lieu={**pos, "rayon_km": rayon, "jours": int(cfg.get("jours", 60))})
     try:
         with open(CACHE_FILE, "w", encoding="utf-8") as fh:
             json.dump(STATE, fh, ensure_ascii=False)
@@ -677,12 +883,52 @@ def refresh() -> None:
         log(f"cache non écrit : {err}")
     log(f"{len(events)} événement(s) au total")
     push_sensor()
+    push_geo_locations()
+
+
+# --------------------------------------------------------------------------
+# Favoris (partagés par toute la maison, conservés même si la source retire la fiche)
+# --------------------------------------------------------------------------
+
+FAV_LOCK = threading.Lock()
+
+
+def load_favoris() -> dict:
+    return read_json(FAVORIS_FILE, {})
+
+
+def set_favori(uid: str, on: bool) -> dict:
+    with FAV_LOCK:
+        favs = load_favoris()
+        if on:
+            with LOCK:
+                ev = next((e for e in STATE["events"] if e["uid"] == uid), None)
+            if ev is None:
+                raise KeyError(uid)
+            favs[uid] = ev
+        else:
+            favs.pop(uid, None)
+        # on oublie les favoris passés depuis plus de 7 jours
+        limit = dt.datetime.now(TZ).date() - dt.timedelta(days=7)
+        favs = {k: v for k, v in favs.items() if event_day(v, "fin") >= limit}
+        write_json(FAVORIS_FILE, favs)
+    push_sensor()
+    return favs
+
+
+def favoris_events() -> list:
+    """Favoris avec les données les plus récentes de la source quand la fiche existe encore."""
+    favs = load_favoris()
+    with LOCK:
+        live = {e["uid"]: e for e in STATE["events"] if e["uid"] in favs}
+    return [live.get(uid, ev) for uid, ev in favs.items()]
 
 
 def push_sensor() -> None:
+    events = shown_events()
     with LOCK:
-        events = list(STATE["events"])
         updated, errors = STATE["updated"], list(STATE["errors"])
+        lieu = STATE.get("lieu") or {}
     today = dt.datetime.now(TZ).date()
     upcoming = [e for e in events if event_day(e, "fin") >= today]
     week = [e for e in upcoming if event_day(e, "debut") <= today + dt.timedelta(days=7)]
@@ -702,11 +948,73 @@ def push_sensor() -> None:
                 "periode": "14 prochains jours (40 au plus)",
                 "mise_a_jour": updated,
                 "erreurs": errors,
+                "lieu": lieu.get("nom"),
+                "rayon_km": lieu.get("rayon_km"),
+                "favoris": [{k: e[k] for k in ("titre", "debut", "fin", "journee", "commune", "url")}
+                            for e in sorted(favoris_events(), key=lambda e: e["debut"])
+                            if event_day(e, "fin") >= today][:20],
                 "attribution": "DATAtourisme (Licence Ouverte 2.0), Mobilizon",
             },
         })
     except Exception as err:
         log(f"capteur non publié : {err}")
+
+
+def push_geo_locations() -> None:
+    """Publie les prochaines sorties en entités geo_location.* pour les cartes de Home Assistant.
+
+    Carte HA :  type: map / geo_location_sources: [agenda_local]
+    """
+    cfg = load_options()
+    old = set(read_json(GEO_FILE, []))
+    new = {}
+    if cfg.get("carte_ha", True):
+        today = dt.datetime.now(TZ).date()
+        horizon = today + dt.timedelta(days=int(cfg.get("carte_ha_jours", 14)))
+        events = [e for e in shown_events(cfg) if e["lat"] is not None
+                  and event_day(e, "fin") >= today and event_day(e, "debut") <= horizon]
+        favs = load_favoris()
+        events.sort(key=lambda e: e["debut"])
+        for ev in events[:GEO_MAX]:
+            eid = "geo_location.sortie_" + hashlib.sha1(ev["uid"].encode()).hexdigest()[:10]
+            d = dt.date.fromisoformat(ev["debut"][:10])
+            quand = f"{d:%d/%m}" + ("" if ev["journee"] else " " + ev["debut"][11:16].replace(":", "h"))
+            new[eid] = {
+                "state": ev.get("distance_km") if ev.get("distance_km") is not None else 0,
+                "attributes": {
+                    "friendly_name": f"{ev['titre']} ({quand})",
+                    "latitude": float(ev["lat"]),
+                    "longitude": float(ev["lon"]),
+                    "source": GEO_SOURCE,
+                    "unit_of_measurement": "km",
+                    "icon": "mdi:star" if ev["uid"] in favs else "mdi:calendar-star",
+                    "debut": ev["debut"], "fin": ev["fin"],
+                    "commune": ev["commune"], "lieu": ev["lieu"],
+                    "categories": ev.get("categories", []),
+                    "url": ev["url"] or ev.get("fiche", ""),
+                    "favori": ev["uid"] in favs,
+                },
+            }
+    published = set()
+    for eid, body in new.items():
+        try:
+            ha_api(f"/states/{eid}", data=body)
+            published.add(eid)
+        except Exception as err:
+            log(f"{eid} non publié : {err}")
+            break
+    for eid in old - published:
+        try:
+            ha_api(f"/states/{eid}", method="DELETE")
+        except Exception as err:
+            if "404" not in str(err):
+                log(f"{eid} non retiré : {err}")
+    try:
+        write_json(GEO_FILE, sorted(published))
+    except OSError as err:
+        log(f"liste geo_location non écrite : {err}")
+    if new or old:
+        log(f"carte HA : {len(published)} sortie(s) publiée(s), {len(old - published)} retirée(s)")
 
 
 # --------------------------------------------------------------------------
@@ -734,12 +1042,21 @@ def ics_fold(line: str) -> str:
     return "\r\n ".join(parts)
 
 
-def build_ics(only_uid: str | None = None) -> str:
-    with LOCK:
-        events = [e for e in STATE["events"] if only_uid is None or e["uid"] == only_uid]
+def build_ics(only_uid: str | None = None, favoris: bool = False) -> str:
+    if favoris:
+        events = favoris_events()
+    else:
+        if only_uid:
+            with LOCK:
+                events = [e for e in STATE["events"] if e["uid"] == only_uid]
+        else:
+            events = shown_events()
+        if only_uid and not events:
+            events = [e for e in favoris_events() if e["uid"] == only_uid]
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    name = "Mes sorties favorites" if favoris else "Sorties autour de chez moi"
     lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//agenda-local//Home Assistant//FR",
-             "CALSCALE:GREGORIAN", "X-WR-CALNAME:Sorties autour de chez moi"]
+             "CALSCALE:GREGORIAN", f"X-WR-CALNAME:{name}"]
     for ev in events:
         lines += ["BEGIN:VEVENT", f"UID:{ev['uid']}", f"DTSTAMP:{stamp}"]
         if ev["journee"]:
@@ -784,16 +1101,73 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _json(self, code, obj):
+        self._send(code, json.dumps(obj, ensure_ascii=False), "application/json; charset=utf-8")
+
+    def _body(self) -> dict:
+        n = int(self.headers.get("Content-Length") or 0)
+        if not n or n > 100_000:
+            return {}
+        return json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+
+    def _static(self, rel: str) -> bool:
+        """Fichiers de www/leaflet (carte). Pas de remontée de dossier possible."""
+        full = os.path.realpath(os.path.join(WWW_DIR, rel))
+        if not full.startswith(os.path.join(WWW_DIR, "leaflet") + os.sep) or not os.path.isfile(full):
+            return False
+        ctype = {".js": "application/javascript", ".css": "text/css", ".png": "image/png"}.get(
+            os.path.splitext(full)[1], "application/octet-stream")
+        with open(full, "rb") as fh:
+            data = fh.read()
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "max-age=86400")
+        self.end_headers()
+        self.wfile.write(data)
+        return True
+
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
+        full_path = parsed.path.lstrip("/")
         path = parsed.path.rstrip("/").rsplit("/", 1)[-1]
+        query = urllib.parse.parse_qs(parsed.query)
+        if "leaflet/" in full_path and self._static(full_path[full_path.index("leaflet/"):]):
+            return
         if path in ("", "index.html"):
             with open(INDEX_FILE, encoding="utf-8") as fh:
                 self._send(200, fh.read(), "text/html; charset=utf-8")
         elif path == "agenda.ics":
             self._send(200, build_ics(), "text/calendar; charset=utf-8")
+        elif path == "favoris.ics":
+            self._send(200, build_ics(favoris=True), "text/calendar; charset=utf-8")
+        elif path == "favoris":
+            self._json(200, sorted(load_favoris().keys()))
+        elif path == "settings":
+            cfg = load_options()
+            try:
+                maison = dict(zip(("lat", "lon"), home_position(cfg)))
+            except Exception:
+                maison = None
+            self._json(200, {
+                "rayon_km": cfg["rayon_km"], "jours": cfg["jours"], "lieu": cfg.get("lieu"),
+                "maison": maison, "marches_hebdomadaires": cfg["marches_hebdomadaires"],
+                "mobilizon": cfg["mobilizon"], "musees_isere": cfg["musees_isere"],
+                "festivals": cfg["festivals"], "ics_urls": cfg.get("ics_urls") or [],
+                "carte_ha": cfg["carte_ha"], "carte_ha_jours": cfg["carte_ha_jours"],
+                "datatourisme": bool(cfg.get("datatourisme_api_key")),
+                "mobilizon_instance": cfg.get("mobilizon_instance"),
+                "categories_exclues": cfg.get("categories_exclues") or [],
+                "mots_exclus": cfg.get("mots_exclus") or [],
+                "sorties_masquees": cfg.get("sorties_masquees") or {},
+            })
+        elif path == "communes":
+            try:
+                self._json(200, search_communes(query.get("q", [""])[0]))
+            except Exception as err:
+                self._json(502, {"erreur": f"recherche de commune impossible : {err}"})
         elif path == "event.ics":
-            uid = urllib.parse.parse_qs(parsed.query).get("uid", [""])[0]
+            uid = query.get("uid", [""])[0]
             body = build_ics(uid)
             if "BEGIN:VEVENT" not in body:
                 self._send(404, "événement introuvable", "text/plain; charset=utf-8")
@@ -806,8 +1180,11 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
         elif path == "events.json":
+            cfg = load_options()
             with LOCK:
-                body = json.dumps(STATE, ensure_ascii=False)
+                data = dict(STATE)
+                data["events"] = [dict(e, masque=masked_reason(e, cfg)) for e in STATE["events"]]
+                body = json.dumps(data, ensure_ascii=False)
             self._send(200, body, "application/json; charset=utf-8")
         elif path == "refresh":
             threading.Thread(target=safe_refresh, daemon=True).start()
@@ -821,6 +1198,28 @@ class Handler(BaseHTTPRequestHandler):
         if path == "refresh":
             threading.Thread(target=safe_refresh, daemon=True).start()
             self._send(202, '{"ok": true}', "application/json")
+        elif path == "settings":
+            try:
+                saved = save_settings(self._body())
+            except (ValueError, TypeError, KeyError) as err:
+                self._json(400, {"erreur": f"réglage invalide : {err}"})
+                return
+            log(f"réglages enregistrés : {json.dumps(saved, ensure_ascii=False)[:500]}")
+            if self.headers.get("X-Sans-Actualisation"):
+                # filtres d'affichage seulement : pas besoin de réinterroger les sources
+                threading.Thread(target=lambda: (push_sensor(), push_geo_locations()), daemon=True).start()
+            else:
+                threading.Thread(target=safe_refresh, daemon=True).start()
+            self._json(202, {"ok": True})
+        elif path == "favoris":
+            try:
+                body = self._body()
+                favs = set_favori(str(body["uid"]), bool(body.get("on", True)))
+            except KeyError:
+                self._json(404, {"erreur": "sortie introuvable"})
+                return
+            threading.Thread(target=push_geo_locations, daemon=True).start()
+            self._json(200, sorted(favs.keys()))
         else:
             self._send(404, "introuvable", "text/plain; charset=utf-8")
 
@@ -848,6 +1247,7 @@ def scheduler():
             safe_refresh()
         elif now.minute % 30 == 0:
             push_sensor()  # republie après un redémarrage de Home Assistant
+            push_geo_locations()
         time.sleep(60)
 
 

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sorties autour de chez moi</title>
+<link rel="stylesheet" href="leaflet/leaflet.css">
 <style>
 :root {
   --bg: #0f172a; --panel: #111c33; --cell: #16223d; --cell-muted: #121c33; --line: #24324f;
@@ -27,7 +28,8 @@ button.icon { padding: 7px 11px; font-size: 1.05rem; line-height: 1; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 .seg button { border: 0; border-radius: 0; }
 .seg button.on { background: var(--accent); color: #111; font-weight: 600; }
-.month-title { font-size: 1.15rem; font-weight: 650; min-width: 170px; text-align: center; text-transform: capitalize; }
+.month-title { font-size: 1.15rem; font-weight: 650; min-width: 170px; text-align: center; }
+.month-title::first-letter, .list h2::first-letter { text-transform: uppercase; }
 input[type=search] { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 7px 12px; min-width: 180px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 20px 12px; }
 .chip { font-size: .8rem; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; user-select: none; }
@@ -49,7 +51,7 @@ main { padding: 0 20px 30px; }
 .dots { display: none; gap: 3px; flex-wrap: wrap; }
 .dots span { width: 6px; height: 6px; border-radius: 50%; }
 .list { display: flex; flex-direction: column; gap: 6px; max-width: 900px; }
-.list h2 { font-size: .95rem; margin: 18px 0 4px; color: var(--accent); text-transform: capitalize; }
+.list h2 { font-size: .95rem; margin: 18px 0 4px; color: var(--accent); }
 .card { display: flex; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; cursor: pointer; align-items: stretch; }
 .card:hover { border-color: var(--accent); }
 .card .bar { width: 4px; border-radius: 4px; flex: none; }
@@ -81,6 +83,41 @@ main { padding: 0 20px 30px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .actions .primary { background: var(--accent); color: #111; border-color: var(--accent); font-weight: 600; }
 .close { float: right; margin: 10px 12px 0 0; position: sticky; top: 10px; }
+.filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 20px 8px; }
+.filter { font-size: .82rem; padding: 5px 11px; border-radius: 999px; }
+.filter.on { background: var(--accent); color: #111; border-color: var(--accent); font-weight: 600; }
+#map { height: min(70vh, 640px); border-radius: 14px; border: 1px solid var(--line); z-index: 0; }
+.leaflet-popup-content { font: 13px/1.4 system-ui, sans-serif; margin: 10px 12px; }
+.leaflet-popup-content .pe { padding: 4px 0; border-top: 1px solid #e2e8f0; cursor: pointer; }
+.leaflet-popup-content .pe:first-child { border-top: 0; }
+.leaflet-popup-content .pe:hover b { text-decoration: underline; }
+.leaflet-popup-content small { color: #64748b; }
+.maphint { color: var(--muted); font-size: .8rem; margin-top: 6px; }
+.fest { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; max-width: 900px; }
+.fest .card { flex-direction: column; gap: 2px; cursor: default; }
+.fest a { color: #60a5fa; font-size: .82rem; }
+.star { font-size: 1.05rem; }
+.star.on { background: #facc15; color: #111; border-color: #facc15; font-weight: 600; }
+.card .fav { color: #facc15; margin-left: 4px; }
+/* Réglages */
+.form { display: flex; flex-direction: column; gap: 16px; }
+.form label.t { font-weight: 600; display: block; margin-bottom: 6px; }
+.form .hint { color: var(--muted); font-size: .8rem; margin-top: 4px; }
+.form input[type=text], .form textarea, .form select { font: inherit; color: var(--text); background: var(--cell); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; width: 100%; }
+.form textarea { min-height: 70px; font-size: .85rem; }
+.form input[type=range] { width: 100%; accent-color: var(--accent); }
+.radio { display: flex; gap: 8px; flex-wrap: wrap; }
+.radio button.on { background: var(--accent); color: #111; border-color: var(--accent); font-weight: 600; }
+.sugg { border: 1px solid var(--line); border-radius: 10px; margin-top: 4px; overflow: hidden; }
+.sugg div { padding: 8px 10px; cursor: pointer; border-top: 1px solid var(--line); font-size: .9rem; }
+.sugg div:first-child { border-top: 0; }
+.sugg div:hover { background: var(--cell); }
+.toggle { display: flex; align-items: flex-start; gap: 10px; padding: 6px 0; font-size: .92rem; }
+.toggle input { width: 18px; height: 18px; accent-color: var(--accent); margin-top: 2px; flex: none; }
+.toggle small { color: var(--muted); display: block; }
+.big { font-size: 1.1rem; font-weight: 650; color: var(--accent); }
+#toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 30px); background: #111827; color: #fff; padding: 10px 16px; border-radius: 12px; box-shadow: var(--shadow); opacity: 0; transition: all .25s; z-index: 20; font-size: .9rem; pointer-events: none; }
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
 footer { color: var(--muted); font-size: .78rem; padding: 0 20px 24px; }
 footer a { color: inherit; }
 @media (max-width: 720px) {
@@ -100,15 +137,21 @@ footer a { color: inherit; }
   <h1><span class="logo">🎪</span><span>Sorties autour de chez moi<div class="sub" id="sub">Chargement…</div></span></h1>
   <div class="spacer"></div>
   <button id="refresh" title="Relancer la récupération des sources">⟳ Actualiser</button>
+  <button id="settingsBtn" title="Rayon, lieu de recherche, sources">⚙️ Réglages</button>
 </header>
 <div class="toolbar">
   <button class="icon" id="prev" aria-label="Mois précédent">‹</button>
   <div class="month-title" id="title"></div>
   <button class="icon" id="next" aria-label="Mois suivant">›</button>
   <button id="todayBtn">Aujourd'hui</button>
-  <div class="seg"><button id="vMonth" class="on">Mois</button><button id="vList">Liste</button></div>
+  <div class="seg"><button id="vMonth" class="on">Mois</button><button id="vList">Liste</button><button id="vMap">Carte</button></div>
   <div class="spacer"></div>
   <input type="search" id="q" placeholder="Rechercher (concert, Noël, Vienne…)">
+</div>
+<div class="filters">
+  <button class="filter" data-f="favoris">★ Mes favoris</button>
+  <button class="filter" data-f="weekend">Ce week-end</button>
+  <button class="filter" data-f="gratuit">Gratuit</button>
 </div>
 <div class="chips" id="chips"></div>
 <div class="errors" id="errors"></div>
@@ -118,12 +161,14 @@ footer a { color: inherit; }
 </main>
 <footer>
   Données ouvertes : <a href="https://www.datatourisme.fr" target="_blank" rel="noopener">DATAtourisme</a> (Licence Ouverte 2.0),
-  <a href="https://mobilizon.org" target="_blank" rel="noopener">Mobilizon</a> et agendas publics ·
-  <a href="agenda.ics">agenda.ics</a> (abonnement pour Home Assistant ou un autre agenda)
+  <a href="https://mobilizon.org" target="_blank" rel="noopener">Mobilizon</a>, festivals du ministère de la Culture (Licence Ouverte 2.0) et agendas publics ·
+  carte © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> ·
+  <a href="agenda.ics">agenda.ics</a> et <a href="favoris.ics">favoris.ics</a> (abonnements pour Home Assistant ou un autre agenda)
 </footer>
 
 <div class="overlay" id="overlay"><div class="modal" id="modal" role="dialog" aria-modal="true"></div></div>
 
+<script src="leaflet/leaflet.js"></script>
 <script>
 const PALETTE = { "Noël": "#dc2626", "Brocante": "#a16207", "Jeu": "#0ea5e9", "Marché": "#16a34a", "Vente": "#16a34a", "Foire / salon": "#0d9488", "Festival": "#db2777",
   "Concert": "#9333ea", "Spectacle": "#c026d3", "Théâtre": "#a21caf", "Danse": "#c026d3", "Cinéma": "#7c3aed",
@@ -134,7 +179,12 @@ const PALETTE = { "Noël": "#dc2626", "Brocante": "#a16207", "Jeu": "#0ea5e9", "
 const OTHER = "#64748b";
 const JOURS = ["dimanche","lundi","mardi","mercredi","jeudi","vendredi","samedi"];
 const MOIS = ["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"];
-let DATA = { events: [] }, cursor = new Date(), view = "month", selDay = null, hidden = new Set(), query = "";
+const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem("agenda." + k)) ?? d; } catch { return d; } },
+                set: (k, v) => { try { localStorage.setItem("agenda." + k, JSON.stringify(v)); } catch {} } };
+let DATA = { events: [], festivals: [] }, SETTINGS = null, FAVS = new Set();
+let cursor = new Date(), view = store.get("view", "month"), selDay = null, query = "";
+let hidden = new Set(store.get("hidden", [])), quick = new Set(store.get("quick", []));
+let map = null, mapLayer = null;
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -145,10 +195,24 @@ const mainCat = ev => (ev.categories || []).find(c => PALETTE[c] && c !== "Vente
 const color = ev => PALETTE[mainCat(ev)] || OTHER;
 const isLong = ev => ev.journee && ev.fin.slice(0,10) !== ev.debut.slice(0,10);
 const longDate = d => `${JOURS[d.getDay()]} ${d.getDate()} ${MOIS[d.getMonth()]}`;
+const cap = s => s.replace(/^./, c => c.toUpperCase());
+const lieuNom = () => DATA.lieu ? (DATA.lieu.maison ? "de la maison" : `de ${DATA.lieu.nom}`) : "de la maison";
+
+function weekendRange() {
+  const t = new Date(); t.setHours(0,0,0,0);
+  const dow = t.getDay(), add = (d, n) => { const x = new Date(d); x.setDate(d.getDate() + n); return x; };
+  if (dow === 0) return [ymd(t), ymd(t)];                     // dimanche : aujourd'hui
+  if (dow >= 5) return [ymd(t), ymd(add(t, 7 - dow))];        // vendredi, samedi : jusqu'à dimanche
+  const fri = add(t, 5 - dow); return [ymd(fri), ymd(add(fri, 2))];
+}
 
 function visible() {
   const q = query.trim().toLowerCase();
-  return DATA.events.filter(ev => !hidden.has(mainCat(ev)) &&
+  const [w1, w2] = weekendRange();
+  return DATA.events.filter(ev => !ev.masque && !hidden.has(mainCat(ev)) &&
+    (!quick.has("favoris") || FAVS.has(ev.uid)) &&
+    (!quick.has("gratuit") || ev.gratuit) &&
+    (!quick.has("weekend") || (ev.debut.slice(0,10) <= w2 && ev.fin.slice(0,10) >= w1)) &&
     (!q || [ev.titre, ev.commune, ev.lieu, ev.description, ...(ev.categories||[])].join(" ").toLowerCase().includes(q)));
 }
 function eventsOn(day, list) {
@@ -158,10 +222,12 @@ function eventsOn(day, list) {
 }
 
 async function load() {
-  const r = await fetch("events.json", { cache: "no-store" });
+  const [r, f] = await Promise.all([fetch("events.json", { cache: "no-store" }), fetch("favoris", { cache: "no-store" })]);
   DATA = await r.json();
-  const n = DATA.events.length, up = DATA.updated ? new Date(DATA.updated) : null;
-  $("sub").textContent = `${n} sortie${n > 1 ? "s" : ""} · ` + (up ? `mise à jour le ${up.getDate()} ${MOIS[up.getMonth()]} à ${String(up.getHours()).padStart(2,"0")}h${String(up.getMinutes()).padStart(2,"0")}` : "mise à jour en cours…");
+  FAVS = new Set(await f.json());
+  const shown = DATA.events.filter(e => !e.masque).length, up = DATA.updated ? new Date(DATA.updated) : null;
+  const where = DATA.lieu ? `à ${DATA.lieu.rayon_km} km ${lieuNom()}` : "";
+  $("sub").textContent = `${shown} sortie${shown > 1 ? "s" : ""} ${where} · ` + (up ? `mise à jour le ${up.getDate()} ${MOIS[up.getMonth()]} à ${String(up.getHours()).padStart(2,"0")}h${String(up.getMinutes()).padStart(2,"0")}` : "mise à jour en cours…");
   const errs = DATA.errors || [];
   $("errors").style.display = errs.length ? "block" : "none";
   $("errors").innerHTML = errs.map(esc).join("<br>");
@@ -170,19 +236,22 @@ async function load() {
 
 function renderChips() {
   const counts = {};
-  DATA.events.forEach(ev => counts[mainCat(ev)] = (counts[mainCat(ev)] || 0) + 1);
+  DATA.events.filter(e => !e.masque).forEach(ev => counts[mainCat(ev)] = (counts[mainCat(ev)] || 0) + 1);
   $("chips").innerHTML = Object.entries(counts).sort((a,b) => b[1]-a[1]).map(([c,n]) =>
-    `<span class="chip ${hidden.has(c) ? "off" : ""}" data-cat="${esc(c)}"><span class="dot" style="background:${PALETTE[c]||OTHER}"></span>${esc(c)} · ${n}</span>`).join("");
+    `<span class="chip ${hidden.has(c) ? "off" : ""}" data-cat="${esc(c)}" title="Cliquer pour masquer ou afficher sur cet appareil"><span class="dot" style="background:${PALETTE[c]||OTHER}"></span>${esc(c)} · ${n}</span>`).join("");
   document.querySelectorAll(".chip").forEach(el => el.onclick = () => {
-    const c = el.dataset.cat; hidden.has(c) ? hidden.delete(c) : hidden.add(c); renderChips(); render(); });
+    const c = el.dataset.cat; hidden.has(c) ? hidden.delete(c) : hidden.add(c);
+    store.set("hidden", [...hidden]); renderChips(); render(); });
+  document.querySelectorAll(".filter").forEach(el => el.classList.toggle("on", quick.has(el.dataset.f)));
 }
 
 function render() {
-  $("vMonth").classList.toggle("on", view === "month");
-  $("vList").classList.toggle("on", view === "list");
-  $("title").textContent = view === "month" ? `${MOIS[cursor.getMonth()]} ${cursor.getFullYear()}` : "Prochaines sorties";
+  store.set("view", view);
+  ["Month","List","Map"].forEach(v => $("v" + v).classList.toggle("on", view === v.toLowerCase()));
+  $("title").textContent = view === "month" ? `${MOIS[cursor.getMonth()]} ${cursor.getFullYear()}` : view === "map" ? "Sur la carte" : "Prochaines sorties";
   $("prev").style.visibility = $("next").style.visibility = view === "month" ? "visible" : "hidden";
-  view === "month" ? renderMonth() : renderList();
+  if (view !== "map" && map) { map.remove(); map = null; }
+  view === "month" ? renderMonth() : view === "map" ? renderMap() : renderList();
 }
 
 function renderMonth() {
@@ -194,12 +263,12 @@ function renderMonth() {
     const d = new Date(start); d.setDate(start.getDate() + i);
     if (i === 35 && d.getMonth() !== cursor.getMonth()) break;
     const k = ymd(d), all = eventsOn(d, list);
-    // Les sorties sur plusieurs jours n'apparaissent qu'à leur début et en début de semaine
     const evs = all.filter(ev => !isLong(ev) || ev.debut.slice(0,10) === k || d.getDay() === 1 || i === 0);
     const cls = ["day", d.getMonth() !== cursor.getMonth() && "out", k === today && "today", k < today && "past", k === selDay && "sel"].filter(Boolean).join(" ");
+    const star = ev => FAVS.has(ev.uid) ? "★ " : "";
     const chips = evs.slice(0, 3).map(ev => isLong(ev)
-      ? `<div class="ev-chip long" style="border-color:${color(ev)}" data-uid="${esc(ev.uid)}" title="${esc(ev.titre)}">${esc(ev.titre)} <span style="opacity:.6">→ ${parseDay(ev.fin).getDate()}/${parseDay(ev.fin).getMonth()+1}</span></div>`
-      : `<div class="ev-chip" style="background:${color(ev)}" data-uid="${esc(ev.uid)}" title="${esc(ev.titre)}">${hm(ev) ? `<b>${hm(ev)}</b> ` : ""}${esc(ev.titre)}</div>`).join("");
+      ? `<div class="ev-chip long" style="border-color:${color(ev)}" data-uid="${esc(ev.uid)}" title="${esc(ev.titre)}">${star(ev)}${esc(ev.titre)} <span style="opacity:.6">→ ${parseDay(ev.fin).getDate()}/${parseDay(ev.fin).getMonth()+1}</span></div>`
+      : `<div class="ev-chip" style="background:${color(ev)}" data-uid="${esc(ev.uid)}" title="${esc(ev.titre)}">${star(ev)}${hm(ev) ? `<b>${hm(ev)}</b> ` : ""}${esc(ev.titre)}</div>`).join("");
     const more = evs.length > 3 ? `<div class="more">+ ${evs.length - 3} autre${evs.length > 4 ? "s" : ""}</div>` : "";
     const dots = all.slice(0, 6).map(ev => `<span style="background:${color(ev)}"></span>`).join("");
     html += `<div class="${cls}" data-day="${k}"><div class="num">${d.getDate()}</div>${chips}${more}<div class="dots">${dots}</div></div>`;
@@ -226,9 +295,9 @@ function card(ev) {
   const where = [ev.commune || ev.lieu, ev.distance_km != null ? `${ev.distance_km} km` : ""].filter(Boolean).join(" · ");
   const thumb = ev.image ? `<img class="thumb" src="${esc(ev.image)}" alt="" loading="lazy">` : "";
   return `<div class="card" data-uid="${esc(ev.uid)}"><div class="bar" style="background:${color(ev)}"></div><div class="when">${when}</div>
-    <div style="flex:1;min-width:0"><div class="t">${esc(ev.titre)}</div><div class="m">${esc(where)} · ${esc((ev.categories||[]).join(", ") || ev.source)}</div></div>${thumb}</div>`;
+    <div style="flex:1;min-width:0"><div class="t">${esc(ev.titre)}${FAVS.has(ev.uid) ? '<span class="fav">★</span>' : ""}</div><div class="m">${esc(where)} · ${esc((ev.categories||[]).join(", ") || ev.source)}${ev.gratuit ? " · gratuit" : ""}</div></div>${thumb}</div>`;
 }
-function bindCards(root) { root.querySelectorAll(".card").forEach(el => el.onclick = () => openEvent(el.dataset.uid)); }
+function bindCards(root) { root.querySelectorAll(".card[data-uid]").forEach(el => el.onclick = () => openEvent(el.dataset.uid)); }
 
 function renderList() {
   const list = visible(), today = ymd(new Date());
@@ -243,24 +312,72 @@ function renderList() {
     html += card(ev);
   });
   if (!ongoing.length && !rest.length) html += '<div class="empty">Aucune sortie ne correspond.</div>';
-  $("view").innerHTML = html + "</div>";
+  html += "</div>";
+  const fest = (DATA.festivals || []).filter(f => !query || [f.nom, f.commune, f.discipline].join(" ").toLowerCase().includes(query.toLowerCase()));
+  if (fest.length && !quick.has("favoris") && !quick.has("weekend")) {
+    html += `<div class="list"><h2>Festivals dans le secteur</h2><div class="sub" style="margin-bottom:6px">Liste du ministère de la Culture : la période est indicative, les dates exactes sont sur le site du festival.</div></div><div class="fest">` +
+      fest.map(f => `<div class="card"><div class="t">${esc(f.nom)}</div><div class="m">${esc([f.commune, `${f.distance_km} km`].join(" · "))}</div>
+        <div class="m">${esc([f.discipline, f.sous_categorie].filter(Boolean).join(" · "))}</div><div class="m">🗓️ ${esc(f.periode || "période non précisée")}</div>
+        ${f.site ? `<a href="${esc(f.site)}" target="_blank" rel="noopener">${esc(f.site.replace(/^https?:\/\//, "").replace(/\/$/, ""))}</a>` : ""}</div>`).join("") + "</div>";
+  }
+  $("view").innerHTML = html;
   $("daylist").innerHTML = "";
   bindCards($("view"));
 }
 
+function renderMap() {
+  $("daylist").innerHTML = "";
+  const today = ymd(new Date());
+  const list = visible().filter(ev => ev.lat != null && ev.fin.slice(0,10) >= today).sort((a,b) => a.debut.localeCompare(b.debut));
+  if (!window.L) { $("view").innerHTML = '<div class="empty">Carte indisponible.</div>'; return; }
+  if (!map) {
+    $("view").innerHTML = `<div id="map"></div><div class="maphint" id="maphint"></div>`;
+    map = L.map("map", { scrollWheelZoom: true });
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18,
+      attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }).addTo(map);
+    mapLayer = L.layerGroup().addTo(map);
+  }
+  mapLayer.clearLayers();
+  const c = DATA.lieu;
+  if (c) {
+    map.setView([c.lat, c.lon], 10);
+    const circle = L.circle([c.lat, c.lon], { radius: c.rayon_km * 1000, color: "#f59e0b", weight: 1.5, fillOpacity: .04, dashArray: "6 6" }).addTo(mapLayer);
+    L.marker([c.lat, c.lon], { icon: L.divIcon({ className: "", html: `<div style="font-size:24px;line-height:24px">${c.maison ? "🏠" : "📍"}</div>`, iconSize: [24,24], iconAnchor: [12,12] }) })
+      .bindTooltip(c.maison ? "La maison" : c.nom).addTo(mapLayer);
+    map.fitBounds(circle.getBounds(), { padding: [10, 10] });
+  }
+  const groups = {};
+  list.forEach(ev => { const k = `${(+ev.lat).toFixed(4)},${(+ev.lon).toFixed(4)}`; (groups[k] = groups[k] || []).push(ev); });
+  Object.values(groups).forEach(evs => {
+    const ev = evs[0], fav = evs.some(e => FAVS.has(e.uid));
+    const m = L.circleMarker([ev.lat, ev.lon], { radius: Math.min(7 + evs.length * 1.5, 16), color: fav ? "#facc15" : "#fff", weight: fav ? 3 : 2,
+      fillColor: color(ev), fillOpacity: .9 }).addTo(mapLayer);
+    const html = `<div><b>${esc(ev.commune || ev.lieu)}</b></div>` + evs.slice(0, 12).map(e => {
+      const d = parseDay(e.debut);
+      return `<div class="pe" data-uid="${esc(e.uid)}">${FAVS.has(e.uid) ? "★ " : ""}<b>${esc(e.titre)}</b><br><small>${isLong(e) ? `jusqu'au ${parseDay(e.fin).getDate()}/${parseDay(e.fin).getMonth()+1}` : `${JOURS[d.getDay()]} ${d.getDate()}/${d.getMonth()+1}${hm(e) ? " · " + hm(e) : ""}`} · ${esc(mainCat(e))}</small></div>`; }).join("") +
+      (evs.length > 12 ? `<small>+ ${evs.length - 12} autres</small>` : "");
+    m.bindPopup(html, { maxWidth: 280 });
+    m.bindTooltip(evs.length > 1 ? `${evs.length} sorties · ${ev.commune}` : ev.titre);
+  });
+  map.off("popupopen").on("popupopen", e => e.popup.getElement().querySelectorAll(".pe").forEach(el => el.onclick = () => openEvent(el.dataset.uid)));
+  const sans = visible().filter(ev => ev.lat == null && ev.fin.slice(0,10) >= today).length;
+  $("maphint").textContent = `${list.length} sortie${list.length > 1 ? "s" : ""} sur la carte` + (sans ? ` · ${sans} sans position (voir la liste)` : "") + " · touchez un point puis une sortie pour ouvrir sa fiche · les filtres ci-dessus s’appliquent aussi à la carte";
+  setTimeout(() => map && map.invalidateSize(), 50);
+}
+
 function openEvent(uid) {
   const ev = DATA.events.find(e => e.uid === uid); if (!ev) return;
-  const d1 = new Date(ev.debut), d2 = new Date(ev.fin);
+  const d1 = new Date(ev.debut);
   let when;
   if (isLong(ev)) when = `Du ${longDate(parseDay(ev.debut))} au ${longDate(parseDay(ev.fin))}`;
-  else if (ev.journee) when = longDate(parseDay(ev.debut)).replace(/^./, c => c.toUpperCase()) + " · toute la journée";
-  else when = longDate(d1).replace(/^./, c => c.toUpperCase()) + ` · ${hm(ev)} – ${ev.fin.slice(11,16).replace(":", "h")}`;
-  const map = ev.lat != null ? `https://www.openstreetmap.org/?mlat=${ev.lat}&mlon=${ev.lon}#map=16/${ev.lat}/${ev.lon}` : "";
+  else if (ev.journee) when = cap(longDate(parseDay(ev.debut))) + " · toute la journée";
+  else when = cap(longDate(d1)) + ` · ${hm(ev)} – ${ev.fin.slice(11,16).replace(":", "h")}`;
+  const mapUrl = ev.lat != null ? `https://www.openstreetmap.org/?mlat=${ev.lat}&mlon=${ev.lon}#map=16/${ev.lat}/${ev.lon}` : "";
   const name = ev.lieu && !(ev.adresse || "").includes(ev.lieu.split(",")[0]) ? ev.lieu.split(",")[0] : "";
   const place = [name, ev.adresse || ev.lieu || ev.commune].filter(Boolean).map(esc).join("<br>");
   const rows = [];
   rows.push(row("🗓️", esc(when)));
-  if (place || ev.commune) rows.push(row("📍", `${place}${ev.distance_km != null ? `<small>à ${ev.distance_km} km de la maison${map ? ` · <a href="${map}" target="_blank" rel="noopener">voir sur la carte</a>` : ""}</small>` : ""}`));
+  if (place || ev.commune) rows.push(row("📍", `${place}${ev.distance_km != null ? `<small>à ${ev.distance_km} km ${lieuNom()}${mapUrl ? ` · <a href="${mapUrl}" target="_blank" rel="noopener">voir sur la carte</a>` : ""}</small>` : ""}`));
   if (ev.prix && ev.prix.length) rows.push(row("🎟️", ev.prix.map(esc).join("<br>")));
   else if (ev.gratuit) rows.push(row("🎟️", "Gratuit"));
   if (ev.telephone) rows.push(row("📞", `<a href="tel:${esc(ev.telephone.replace(/\s/g,""))}">${esc(ev.telephone)}</a>`));
@@ -268,36 +385,162 @@ function openEvent(uid) {
   if (ev.url && ev.url !== ev.fiche) rows.push(row("🔗", `<a href="${esc(ev.url)}" target="_blank" rel="noopener">${esc(ev.url.replace(/^https?:\/\//, "").replace(/\/$/, ""))}</a>`));
   const badges = (ev.categories || []).map(c => `<span class="badge" style="background:${PALETTE[c]||OTHER}">${esc(c)}</span>`).join("") +
                  (ev.gratuit ? '<span class="badge free">Gratuit</span>' : "");
+  const fav = FAVS.has(ev.uid);
   $("modal").innerHTML = `<button class="close icon" id="closeBtn" aria-label="Fermer">✕</button>
     <div class="hero ${ev.image ? "" : "plain"}" style="${ev.image ? `background-image:url('${esc(ev.image)}')` : `background:${color(ev)}`}"></div>
     <div class="body"><div class="badges">${badges}</div><h2>${esc(ev.titre)}</h2>
     ${rows.join("")}
     ${ev.description ? `<div class="desc">${esc(ev.description)}</div>` : ""}
     <div class="actions">
+      <button class="star ${fav ? "on" : ""}" id="favBtn">${fav ? "★ Dans mes favoris" : "☆ Ajouter aux favoris"}</button>
       <a class="btn primary" href="event.ics?uid=${encodeURIComponent(ev.uid)}">＋ Ajouter à mon agenda</a>
-      ${map ? `<a class="btn" href="${map}" target="_blank" rel="noopener">🗺️ Itinéraire / carte</a>` : ""}
+      ${mapUrl ? `<a class="btn" href="${mapUrl}" target="_blank" rel="noopener">🗺️ Itinéraire / carte</a>` : ""}
       ${ev.fiche ? `<a class="btn" href="${esc(ev.fiche)}" target="_blank" rel="noopener">Fiche ${esc(ev.source)}</a>` : ""}
+      <button id="hideBtn" title="Ne plus afficher cette sortie, ni dans l'app ni dans Home Assistant">🙈 Ne plus afficher</button>
     </div>
-    <div class="sub" style="margin-top:12px">Source : ${esc(ev.source)}</div></div>`;
+    <div class="sub" style="margin-top:12px">Source : ${esc(ev.source)} · les favoris sont partagés par toute la maison (agenda favoris.ics)</div></div>`;
   $("overlay").classList.add("open");
   $("closeBtn").onclick = closeModal;
+  $("favBtn").onclick = async () => {
+    const r = await fetch("favoris", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ uid, on: !fav }) });
+    if (r.ok) { FAVS = new Set(await r.json()); openEvent(uid); render(); toast(fav ? "Retirée des favoris" : "Ajoutée aux favoris ★"); }
+  };
+  $("hideBtn").onclick = async () => {
+    const s = await getSettings(), masq = { ...(s.sorties_masquees || {}), [uid]: ev.titre };
+    await saveSettings({ sorties_masquees: masq }, true);
+    closeModal(); toast("Sortie masquée. Vous pouvez la réafficher dans ⚙️ Réglages."); await load();
+  };
 }
 const row = (ic, v) => `<div class="row"><div class="ic">${ic}</div><div class="v">${v}</div></div>`;
 function closeModal() { $("overlay").classList.remove("open"); }
+
+function toast(msg) {
+  let t = $("toast");
+  if (!t) { t = document.createElement("div"); t.id = "toast"; document.body.appendChild(t); }
+  t.textContent = msg; t.className = "show";
+  clearTimeout(t._h); t._h = setTimeout(() => t.className = "", 3000);
+}
+
+/* ---------- Réglages ---------- */
+async function getSettings() { SETTINGS = await (await fetch("settings", { cache: "no-store" })).json(); return SETTINGS; }
+async function saveSettings(data, quiet) {
+  const r = await fetch("settings", { method: "POST", headers: { "Content-Type": "application/json", ...(quiet ? { "X-Sans-Actualisation": "1" } : {}) }, body: JSON.stringify(data) });
+  if (!r.ok) throw new Error((await r.json()).erreur || r.status);
+}
+
+async function openSettings() {
+  const s = await getSettings();
+  let lieu = s.lieu, timer = null;
+  const cats = [...new Set([...Object.keys(PALETTE).filter(c => !["Vente","Visite guidée","Compétition","Danse","Animation","Fête traditionnelle","Dégustation","Rencontre","Culture","Nature"].includes(c)),
+    ...DATA.events.flatMap(e => e.categories || []), ...(s.categories_exclues || []), "Autre"])].sort((a,b) => a.localeCompare(b, "fr"));
+  const excl = new Set(s.categories_exclues || []);
+  const masq = s.sorties_masquees || {};
+  const tg = (id, on, label, hint) => `<label class="toggle"><input type="checkbox" id="${id}" ${on ? "checked" : ""}><span>${label}${hint ? `<small>${hint}</small>` : ""}</span></label>`;
+  $("modal").innerHTML = `<button class="close icon" id="closeBtn" aria-label="Fermer">✕</button>
+  <div class="hero plain" style="background:linear-gradient(90deg,#f59e0b,#ef4444)"></div>
+  <div class="body"><h2>⚙️ Réglages</h2>
+  <div class="form">
+    <div><label class="t">📍 Autour de</label>
+      <div class="radio"><button id="lHome">🏠 La maison</button><button id="lOther">Une autre commune</button></div>
+      <div id="lBox" style="margin-top:8px"><input type="text" id="lQ" placeholder="Nom de commune ou code postal (ex. Vienne, 38200)" autocomplete="off"><div id="lSugg"></div></div>
+      <div class="hint" id="lNow"></div></div>
+    <div><label class="t">📏 Rayon de recherche : <span class="big" id="rVal"></span></label>
+      <input type="range" id="rayon" min="5" max="100" step="5" value="${s.rayon_km}">
+      <div class="hint">Plus le rayon est grand, plus il y a de sorties (et plus loin).</div></div>
+    <div><label class="t">🗓️ Jusqu'à quand</label>
+      <select id="jours">${[14,30,60,90,120,180].map(j => `<option value="${j}" ${+s.jours === j ? "selected" : ""}>${j} prochains jours${j === 60 ? " (conseillé)" : ""}</option>`).join("")}</select></div>
+    <div><label class="t">🎭 Ce qui m'intéresse</label>
+      <div class="hint" style="margin:0 0 6px">Décochez ce qui ne vous intéresse pas : ce sera masqué partout (app, calendrier, carte et annonces de Home Assistant).</div>
+      <div class="chips" style="padding:0">${cats.map(c => `<span class="chip ${excl.has(c) ? "off" : ""}" data-c="${esc(c)}"><span class="dot" style="background:${PALETTE[c]||OTHER}"></span>${esc(c)}</span>`).join("")}</div></div>
+    <div><label class="t">🚫 Mots à exclure</label>
+      <input type="text" id="mots" value="${esc((s.mots_exclus || []).join(", "))}" placeholder="ex. loto, belote, messe">
+      <div class="hint">Toute sortie dont le titre contient l'un de ces mots est masquée.</div></div>
+    <div><label class="t">🔌 Sources</label>
+      ${tg("sDt", s.datatourisme, "DATAtourisme (offices de tourisme)", s.datatourisme ? "Clé API renseignée" : "Clé API à saisir dans l'onglet Configuration de l'app")}
+      ${tg("sMarches", s.marches_hebdomadaires, "Marchés hebdomadaires", "Les marchés ordinaires de chaque semaine (nombreux)")}
+      ${tg("sMob", s.mobilizon, "Mobilizon", "Événements associatifs publiés sur " + esc((s.mobilizon_instance || "").replace(/^https?:\/\//, "")))}
+      ${tg("sFest", s.festivals, "Festivals (ministère de la Culture)", "Liste nationale des festivals, affichée sous la liste")}
+      ${tg("sMus", s.musees_isere, "Musées départementaux de l'Isère", "Expositions et animations des musées du Département")}</div>
+    <div><label class="t">➕ Autres agendas (.ics)</label>
+      <textarea id="ics" placeholder="Une adresse par ligne (https://… ou webcal://…)">${esc((s.ics_urls || []).join("\n"))}</textarea>
+      <div class="hint">Agenda d'une association, d'une salle, d'un club… S'il publie un lien iCal, collez-le ici.</div></div>
+    <div><label class="t">🗺️ Carte de Home Assistant</label>
+      ${tg("cHa", s.carte_ha, "Afficher les sorties sur les cartes de Home Assistant", "Carte « map » avec la source agenda_local")}
+      <select id="cJours">${[3,7,14,30,60].map(j => `<option value="${j}" ${+s.carte_ha_jours === j ? "selected" : ""}>Sorties des ${j} prochains jours</option>`).join("")}</select></div>
+    <div><label class="t">🙈 Sorties masquées</label>
+      <div id="masq">${Object.keys(masq).length ? Object.entries(masq).map(([u,t]) => `<div class="toggle" style="justify-content:space-between"><span>${esc(t)}</span><button data-u="${esc(u)}">Réafficher</button></div>`).join("") : '<div class="hint">Aucune. Utilisez « 🙈 Ne plus afficher » dans la fiche d\'une sortie.</div>'}</div></div>
+    <div class="actions"><button class="primary" id="saveBtn" style="background:var(--accent);color:#111;border-color:var(--accent);font-weight:600">Enregistrer</button><button id="cancelBtn">Annuler</button></div>
+  </div></div>`;
+  $("overlay").classList.add("open");
+  $("closeBtn").onclick = $("cancelBtn").onclick = closeModal;
+  const showLieu = () => {
+    $("lHome").classList.toggle("on", !lieu); $("lOther").classList.toggle("on", !!lieu);
+    $("lBox").style.display = lieu || $("lOther").dataset.open ? "block" : "none";
+    $("lNow").textContent = lieu ? `Recherche autour de ${lieu.nom}.` : "Recherche autour de la maison (position de Home Assistant).";
+  };
+  $("lHome").onclick = () => { lieu = null; delete $("lOther").dataset.open; showLieu(); };
+  $("lOther").onclick = () => { $("lOther").dataset.open = "1"; showLieu(); $("lQ").focus(); };
+  $("lQ").oninput = e => {
+    clearTimeout(timer); const q = e.target.value.trim();
+    if (q.length < 2) { $("lSugg").innerHTML = ""; return; }
+    timer = setTimeout(async () => {
+      try {
+        const r = await fetch("communes?q=" + encodeURIComponent(q)); const list = await r.json();
+        if (!r.ok) throw new Error(list.erreur);
+        $("lSugg").innerHTML = list.length ? `<div class="sugg">${list.map((c, i) => `<div data-i="${i}">${esc(c.nom)} <span class="hint">${esc(c.cp)} · ${esc(c.dep)}</span></div>`).join("")}</div>` : '<div class="hint">Aucune commune trouvée.</div>';
+        $("lSugg").querySelectorAll("[data-i]").forEach(el => el.onclick = () => {
+          const c = list[+el.dataset.i]; lieu = { nom: `${c.nom} (${c.cp})`, lat: c.lat, lon: c.lon };
+          $("lSugg").innerHTML = ""; $("lQ").value = ""; showLieu(); });
+      } catch (err) { $("lSugg").innerHTML = `<div class="hint">${esc(err.message || err)}</div>`; }
+    }, 300);
+  };
+  showLieu();
+  const rv = () => $("rVal").textContent = `${$("rayon").value} km`; $("rayon").oninput = rv; rv();
+  $("modal").querySelectorAll(".chip[data-c]").forEach(el => el.onclick = () => {
+    const c = el.dataset.c; excl.has(c) ? excl.delete(c) : excl.add(c); el.classList.toggle("off", excl.has(c)); });
+  $("masq").querySelectorAll("button[data-u]").forEach(b => b.onclick = () => { delete masq[b.dataset.u]; b.parentElement.remove(); });
+  $("sDt").disabled = true;
+  $("saveBtn").onclick = async () => {
+    const data = {
+      lieu, rayon_km: +$("rayon").value, jours: +$("jours").value,
+      categories_exclues: [...excl], mots_exclus: $("mots").value, sorties_masquees: masq,
+      marches_hebdomadaires: $("sMarches").checked, mobilizon: $("sMob").checked, festivals: $("sFest").checked,
+      musees_isere: $("sMus").checked, ics_urls: $("ics").value.split(/\s+/).filter(Boolean),
+      carte_ha: $("cHa").checked, carte_ha_jours: +$("cJours").value,
+    };
+    const sourcesChanged = ["rayon_km","jours","marches_hebdomadaires","mobilizon","festivals","musees_isere"].some(k => data[k] !== s[k]) ||
+      JSON.stringify(lieu) !== JSON.stringify(s.lieu) || JSON.stringify(data.ics_urls) !== JSON.stringify(s.ics_urls || []);
+    $("saveBtn").disabled = true; $("saveBtn").textContent = "Enregistrement…";
+    try { await saveSettings(data, !sourcesChanged); }
+    catch (err) { toast("Erreur : " + (err.message || err)); $("saveBtn").disabled = false; $("saveBtn").textContent = "Enregistrer"; return; }
+    closeModal();
+    if (sourcesChanged) { toast("Réglages enregistrés. Recherche des sorties…"); await waitRefresh(); }
+    else { toast("Réglages enregistrés ✓"); await load(); }
+  };
+}
+
+async function waitRefresh() {
+  const before = DATA.updated; $("sub").textContent = "Recherche des sorties en cours…"; $("refresh").disabled = true;
+  for (let i = 0; i < 45; i++) {
+    await new Promise(r => setTimeout(r, 2000));
+    try { const d = await (await fetch("events.json", { cache: "no-store" })).json(); if (d.updated !== before) break; } catch {}
+  }
+  await load(); $("refresh").disabled = false;
+}
 
 $("overlay").onclick = e => { if (e.target.id === "overlay") closeModal(); };
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeModal(); });
 $("prev").onclick = () => { cursor = new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1); selDay = null; render(); };
 $("next").onclick = () => { cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1); selDay = null; render(); };
-$("todayBtn").onclick = () => { cursor = new Date(); selDay = ymd(new Date()); view = "month"; render(); };
+$("todayBtn").onclick = () => { cursor = new Date(); selDay = ymd(new Date()); if (view === "map") view = "month"; render(); };
 $("vMonth").onclick = () => { view = "month"; render(); };
 $("vList").onclick = () => { view = "list"; render(); };
+$("vMap").onclick = () => { view = "map"; render(); };
 $("q").oninput = e => { query = e.target.value; render(); };
-$("refresh").onclick = async () => {
-  $("refresh").disabled = true; $("sub").textContent = "Actualisation en cours…";
-  await fetch("refresh", { method: "POST" });
-  setTimeout(async () => { await load(); $("refresh").disabled = false; }, 15000);
-};
+document.querySelectorAll(".filter").forEach(el => el.onclick = () => {
+  const f = el.dataset.f; quick.has(f) ? quick.delete(f) : quick.add(f); store.set("quick", [...quick]); renderChips(); render(); });
+$("settingsBtn").onclick = () => openSettings().catch(err => toast("Réglages indisponibles : " + err));
+$("refresh").onclick = async () => { await fetch("refresh", { method: "POST" }); await waitRefresh(); };
 selDay = ymd(new Date());
 load().catch(err => { $("sub").textContent = "Impossible de charger les sorties : " + err; });
 </script>

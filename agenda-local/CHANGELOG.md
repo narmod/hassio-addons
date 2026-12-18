@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0
+
+- Écran **Réglages** dans le panneau : lieu de recherche (maison ou commune),
+  rayon, période, catégories qui intéressent, mots à exclure, sources, agendas
+  `.ics`, sorties masquées.
+- Vue **Carte** (OpenStreetMap, Leaflet intégré à l'app).
+- Sorties publiées sur les **cartes de Home Assistant** (`geo_location`, source `agenda_local`).
+- **Favoris** partagés, calendrier `favoris.ics`, filtres « Ce week-end », « Gratuit », « Mes favoris ».
+- « Ne plus afficher » une sortie (masquée partout, réaffichable dans les Réglages).
+- Nouvelle source : **festivals** du ministère de la Culture (Licence Ouverte 2.0).
+- Vide-greniers et brocantes DATAtourisme reconnus par leur type.
+
 ## 0.1.2
 
 - Calendrier .ics : retours chariot et caractères de contrôle des descriptions
