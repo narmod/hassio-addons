@@ -29,10 +29,10 @@ de Home Assistant.
 
 - **Panneau « Sorties »** dans la barre latérale : la liste jour par jour, avec un
   bouton *actualiser*.
-- **Calendrier** `http://local-agenda-local:8765/agenda.ics` à brancher dans
+- **Calendrier** `http://4d5ff05d-agenda-local:8765/agenda.ics` à brancher dans
   l'intégration **Remote Calendar** (Paramètres › Appareils et services).
-  Si l'app vient d'un dépôt et non du dossier local, remplacez `local` par le
-  préfixe du dépôt affiché dans l'onglet *Infos* de l'app (nom d'hôte).
+  (`4d5ff05d` est le préfixe de ce dépôt dans Home Assistant ; le nom d'hôte
+  exact est affiché dans l'onglet *Infos* de l'app).
 - **Capteur** `sensor.agenda_autour_de_chez_moi` : nombre de sorties dans les
   7 jours, attribut `evenements` (14 prochains jours, 40 au plus).
 
