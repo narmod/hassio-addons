@@ -36,18 +36,35 @@ input[type=search] { font: inherit; color: var(--text); background: var(--panel)
 .chip .dot { width: 8px; height: 8px; border-radius: 50%; }
 .chip.off { opacity: .4; }
 main { padding: 0 20px 30px; }
-.grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--line); gap: 1px; }
+.cal { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--cell); }
+.dowrow, .week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.dowrow { background: var(--panel); border-bottom: 1px solid var(--line); }
+.week { min-height: 124px; border-top: 1px solid var(--line); row-gap: 3px; padding-bottom: 4px; }
+.dowrow + .week { border-top: 0; }
+.cell { background: var(--cell); border-left: 1px solid var(--line); cursor: pointer; }
+.cell:nth-child(1) { border-left: 0; }
+.cell.out { background: var(--cell-muted); }
+.cell.today { background: color-mix(in srgb, var(--today) 8%, var(--cell)); }
+.cell.sel { box-shadow: inset 0 0 0 2px var(--accent); }
+.week .num { margin: 4px 6px 0; pointer-events: none; z-index: 1; }
+.week .num.today { background: var(--today); color: #111; }
+.week .num.out { opacity: .4; }
+.span-ev { z-index: 2; margin: 0 4px; padding: 0 8px; font-size: .75rem; line-height: 24px; height: 24px; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+  background: linear-gradient(90deg, var(--c), color-mix(in srgb, var(--c) 78%, #000)); border-radius: 7px; box-shadow: 0 1px 2px rgba(0,0,0,.25); font-weight: 600; }
+.span-ev.cl { margin-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.span-ev.cr { margin-right: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; -webkit-mask: linear-gradient(90deg, #000 calc(100% - 14px), transparent); mask: linear-gradient(90deg, #000 calc(100% - 14px), transparent); }
+.span-ev.past { opacity: .5; }
+.span-ev:hover { filter: brightness(1.1); }
+.singles { z-index: 1; display: flex; flex-direction: column; gap: 3px; padding: 0 5px; min-width: 0; }
+.singles.past .ev-chip { opacity: .5; }
+.dots span.lg { width: 12px; border-radius: 3px; }
 .dow { background: var(--panel); color: var(--muted); font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; padding: 8px; text-align: center; }
-.day { background: var(--cell); min-height: 118px; padding: 6px; display: flex; flex-direction: column; gap: 3px; cursor: pointer; min-width: 0; }
-.day.out { background: var(--cell-muted); }
-.day.out .num { opacity: .4; }
-.day.past .ev-chip { opacity: .5; }
 .num { font-size: .8rem; font-weight: 600; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; }
-.day.today .num { background: var(--today); color: #111; }
 .ev-chip { font-size: .75rem; line-height: 1.25; padding: 3px 6px; border-radius: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #fff; cursor: pointer; }
 .ev-chip.long { background: transparent !important; color: var(--text); border-left: 3px solid; border-radius: 3px; opacity: .85; }
 .ev-chip b { font-weight: 650; }
-.more { font-size: .72rem; color: var(--muted); padding-left: 4px; }
+.more { font-size: .72rem; color: var(--muted); padding-left: 4px; cursor: pointer; }
+.more:hover { color: var(--accent); }
 .dots { display: none; gap: 3px; flex-wrap: wrap; }
 .dots span { width: 6px; height: 6px; border-radius: 50%; }
 .list { display: flex; flex-direction: column; gap: 6px; max-width: 900px; }
@@ -56,6 +73,7 @@ main { padding: 0 20px 30px; }
 .card:hover { border-color: var(--accent); }
 .card .bar { width: 4px; border-radius: 4px; flex: none; }
 .card .when { width: 64px; flex: none; font-size: .8rem; color: var(--muted); }
+.card .when .dur { display: inline-block; margin-top: 3px; font-size: .68rem; padding: 1px 6px; border-radius: 999px; background: var(--cell); border: 1px solid var(--line); }
 .card .when b { display: block; color: var(--text); font-size: .95rem; }
 .card .t { font-weight: 600; }
 .card .m { font-size: .82rem; color: var(--muted); margin-top: 2px; }
@@ -85,6 +103,9 @@ main { padding: 0 20px 30px; }
 .close { float: right; margin: 10px 12px 0 0; position: sticky; top: 10px; }
 .filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 20px 8px; }
 .filter { font-size: .82rem; padding: 5px 11px; border-radius: 999px; }
+.fsep { width: 1px; background: var(--line); margin: 2px 4px; }
+.filter.reset { display: none; border-style: dashed; }
+.filter.reset.show { display: inline-block; }
 .filter.on { background: var(--accent); color: #111; border-color: var(--accent); font-weight: 600; }
 #map { height: min(70vh, 640px); border-radius: 14px; border: 1px solid var(--line); z-index: 0; }
 .leaflet-popup-content { font: 13px/1.4 system-ui, sans-serif; margin: 10px 12px; }
@@ -136,10 +157,10 @@ footer { color: var(--muted); font-size: .78rem; padding: 0 20px 24px; }
 footer a { color: inherit; }
 @media (max-width: 720px) {
   header, .toolbar, .chips, main, footer { padding-left: 12px; padding-right: 12px; }
-  .day { min-height: 54px; padding: 4px; align-items: center; }
-  .ev-chip, .more { display: none; }
+  .week { min-height: 58px; grid-template-rows: 30px 1fr !important; }
+  .span-ev, .ev-chip, .more { display: none; }
+  .singles { grid-row: 2 !important; align-items: center; }
   .dots { display: flex; justify-content: center; }
-  .day.sel { outline: 2px solid var(--accent); outline-offset: -2px; }
   #daylist { display: block; }
   .month-title { min-width: 0; }
   input[type=search] { min-width: 0; flex: 1; }
@@ -166,6 +187,10 @@ footer a { color: inherit; }
   <button class="filter" data-f="favoris">★ Mes favoris</button>
   <button class="filter" data-f="weekend">Ce week-end</button>
   <button class="filter" data-f="gratuit">Gratuit</button>
+  <span class="fsep"></span>
+  <button class="filter" data-f="unjour" title="Seulement les sorties d'un seul jour">Un seul jour</button>
+  <button class="filter" data-f="plusieurs" title="Seulement les sorties sur plusieurs jours (expositions, marchés de Noël…)">▬ Plusieurs jours</button>
+  <button class="filter reset" id="resetBtn" title="Tout réafficher">↺ Réinitialiser</button>
 </div>
 <div class="chips" id="chips"></div>
 <div class="errors" id="errors"></div>
@@ -207,7 +232,8 @@ const parseDay = s => { const [y,m,d] = s.slice(0,10).split("-").map(Number); re
 const hm = ev => ev.journee ? "" : ev.debut.slice(11,16).replace(":", "h");
 const mainCat = ev => (ev.categories || []).find(c => PALETTE[c] && c !== "Vente") || (ev.categories || [])[0] || "Autre";
 const color = ev => PALETTE[mainCat(ev)] || OTHER;
-const isLong = ev => ev.journee && ev.fin.slice(0,10) !== ev.debut.slice(0,10);
+const isLong = ev => ev.fin.slice(0,10) !== ev.debut.slice(0,10) && (ev.journee || new Date(ev.fin) - new Date(ev.debut) > 20 * 3600e3);
+const nbJours = ev => Math.round((parseDay(ev.fin) - parseDay(ev.debut)) / 864e5) + 1;
 const longDate = d => `${JOURS[d.getDay()]} ${d.getDate()} ${MOIS[d.getMonth()]}`;
 const cap = s => s.replace(/^./, c => c.toUpperCase());
 const lieuNom = () => DATA.lieu ? (DATA.lieu.maison ? "de la maison" : `de ${DATA.lieu.nom}`) : "de la maison";
@@ -226,12 +252,13 @@ function visible() {
   return DATA.events.filter(ev => !ev.masque && !hidden.has(mainCat(ev)) &&
     (!quick.has("favoris") || FAVS.has(ev.uid)) &&
     (!quick.has("gratuit") || ev.gratuit) &&
+    (!quick.has("unjour") || !isLong(ev)) && (!quick.has("plusieurs") || isLong(ev)) &&
     (!quick.has("weekend") || (ev.debut.slice(0,10) <= w2 && ev.fin.slice(0,10) >= w1)) &&
     (!q || [ev.titre, ev.commune, ev.lieu, ev.description, ...(ev.categories||[])].join(" ").toLowerCase().includes(q)));
 }
 function eventsOn(day, list) {
   const k = ymd(day);
-  return list.filter(ev => ev.debut.slice(0,10) <= k && ev.fin.slice(0,10) >= k)
+  return list.filter(ev => isLong(ev) ? ev.debut.slice(0,10) <= k && ev.fin.slice(0,10) >= k : ev.debut.slice(0,10) === k)
     .sort((a,b) => (isLong(a) - isLong(b)) || a.debut.localeCompare(b.debut));
 }
 
@@ -256,10 +283,12 @@ function renderChips() {
   document.querySelectorAll(".chip").forEach(el => el.onclick = () => {
     const c = el.dataset.cat; hidden.has(c) ? hidden.delete(c) : hidden.add(c);
     store.set("hidden", [...hidden]); renderChips(); render(); });
-  document.querySelectorAll(".filter").forEach(el => el.classList.toggle("on", quick.has(el.dataset.f)));
+  document.querySelectorAll(".filter[data-f]").forEach(el => el.classList.toggle("on", quick.has(el.dataset.f)));
+  $("resetBtn").classList.toggle("show", quick.size > 0 || hidden.size > 0 || !!query.trim());
 }
 
 function render() {
+  if (innerWidth > 720) $("daylist").style.display = "";
   store.set("view", view);
   ["Month","List","Map"].forEach(v => $("v" + v).classList.toggle("on", view === v.toLowerCase()));
   $("title").textContent = view === "month" ? `${MOIS[cursor.getMonth()]} ${cursor.getFullYear()}` : view === "map" ? "Sur la carte" : "Prochaines sorties";
@@ -272,26 +301,54 @@ function renderMonth() {
   const list = visible(), today = ymd(new Date());
   const first = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
   const start = new Date(first); start.setDate(1 - ((first.getDay() + 6) % 7));
-  let html = '<div class="grid">' + ["lun.","mar.","mer.","jeu.","ven.","sam.","dim."].map(d => `<div class="dow">${d}</div>`).join("");
-  for (let i = 0; i < 42; i++) {
-    const d = new Date(start); d.setDate(start.getDate() + i);
-    if (i === 35 && d.getMonth() !== cursor.getMonth()) break;
-    const k = ymd(d), all = eventsOn(d, list);
-    const evs = all.filter(ev => !isLong(ev) || ev.debut.slice(0,10) === k || d.getDay() === 1 || i === 0);
-    const cls = ["day", d.getMonth() !== cursor.getMonth() && "out", k === today && "today", k < today && "past", k === selDay && "sel"].filter(Boolean).join(" ");
-    const star = ev => FAVS.has(ev.uid) ? "★ " : "";
-    const chips = evs.slice(0, 3).map(ev => isLong(ev)
-      ? `<div class="ev-chip long" style="border-color:${color(ev)}" data-uid="${esc(ev.uid)}" title="${esc(ev.titre)}">${star(ev)}${esc(ev.titre)} <span style="opacity:.6">→ ${parseDay(ev.fin).getDate()}/${parseDay(ev.fin).getMonth()+1}</span></div>`
-      : `<div class="ev-chip" style="background:${color(ev)}" data-uid="${esc(ev.uid)}" title="${esc(ev.titre)}">${star(ev)}${hm(ev) ? `<b>${hm(ev)}</b> ` : ""}${esc(ev.titre)}</div>`).join("");
-    const more = evs.length > 3 ? `<div class="more">+ ${evs.length - 3} autre${evs.length > 4 ? "s" : ""}</div>` : "";
-    const dots = all.slice(0, 6).map(ev => `<span style="background:${color(ev)}"></span>`).join("");
-    html += `<div class="${cls}" data-day="${k}"><div class="num">${d.getDate()}</div>${chips}${more}<div class="dots">${dots}</div></div>`;
+  const star = ev => FAVS.has(ev.uid) ? "★ " : "";
+  const LANES = 3;
+  let html = '<div class="cal"><div class="dowrow">' + ["lun.","mar.","mer.","jeu.","ven.","sam.","dim."].map(d => `<div class="dow">${d}</div>`).join("") + "</div>";
+  for (let w = 0; w < 6; w++) {
+    const days = [...Array(7)].map((_, c) => { const d = new Date(start); d.setDate(start.getDate() + w * 7 + c); return d; });
+    if (w > 0 && days[0].getMonth() !== cursor.getMonth() && days[0] > first) break;
+    const k0 = ymd(days[0]), k6 = ymd(days[6]);
+    // Sorties sur plusieurs jours : barres continues, rangées sur des « voies »
+    const longs = list.filter(ev => isLong(ev) && ev.debut.slice(0,10) <= k6 && ev.fin.slice(0,10) >= k0)
+      .sort((a, b) => a.debut.localeCompare(b.debut) || b.fin.localeCompare(a.fin));
+    const laneEnd = [], placed = [], hiddenLong = {};
+    longs.forEach(ev => {
+      const s0 = Math.max(0, days.findIndex(d => ymd(d) >= ev.debut.slice(0,10)));
+      let e0 = days.map(ymd).filter(k => k <= ev.fin.slice(0,10)).length - 1;
+      let lane = laneEnd.findIndex(end => end < s0);
+      if (lane === -1) lane = laneEnd.length;
+      if (lane < LANES) { laneEnd[lane] = e0; placed.push({ ev, s0, e0, lane }); }
+      else for (let c = s0; c <= e0; c++) hiddenLong[c] = (hiddenLong[c] || 0) + 1;
+    });
+    const L = Math.min(laneEnd.length, LANES);
+    html += `<div class="week" style="grid-template-rows: 30px ${L ? `repeat(${L}, 24px) ` : ""}1fr">`;
+    days.forEach((d, c) => {
+      const k = ymd(d);
+      const cls = ["cell", d.getMonth() !== cursor.getMonth() && "out", k === today && "today", k < today && "past", k === selDay && "sel"].filter(Boolean).join(" ");
+      html += `<div class="${cls}" data-day="${k}" style="grid-column:${c + 1};grid-row:1 / -1"></div>`;
+      html += `<div class="num ${k === today ? "today" : ""} ${d.getMonth() !== cursor.getMonth() ? "out" : ""}" style="grid-column:${c + 1};grid-row:1">${d.getDate()}</div>`;
+    });
+    placed.forEach(({ ev, s0, e0, lane }) => {
+      const contL = ev.debut.slice(0,10) < k0, contR = ev.fin.slice(0,10) > k6;
+      const n = Math.round((parseDay(ev.fin) - parseDay(ev.debut)) / 864e5) + 1;
+      html += `<div class="span-ev ${contL ? "cl" : ""} ${contR ? "cr" : ""} ${ev.fin.slice(0,10) < today ? "past" : ""}" data-uid="${esc(ev.uid)}"
+        style="grid-column:${s0 + 1} / span ${e0 - s0 + 1};grid-row:${lane + 2};--c:${color(ev)}"
+        title="${esc(ev.titre)} · ${n} jours, du ${parseDay(ev.debut).getDate()}/${parseDay(ev.debut).getMonth()+1} au ${parseDay(ev.fin).getDate()}/${parseDay(ev.fin).getMonth()+1}">${contL ? "◂ " : ""}${star(ev)}${esc(ev.titre)}</div>`;
+    });
+    days.forEach((d, c) => {
+      const k = ymd(d), singles = eventsOn(d, list).filter(ev => !isLong(ev));
+      const room = Math.max(1, 3 - Math.max(0, L - 1));
+      const extra = singles.length - room + (hiddenLong[c] || 0);
+      const chips = singles.slice(0, room).map(ev => `<div class="ev-chip" style="background:${color(ev)}" data-uid="${esc(ev.uid)}" title="${esc(ev.titre)}">${star(ev)}${hm(ev) ? `<b>${hm(ev)}</b> ` : ""}${esc(ev.titre)}</div>`).join("");
+      const more = extra > 0 ? `<div class="more" data-day="${k}">+ ${extra} autre${extra > 1 ? "s" : ""}</div>` : "";
+      const dots = eventsOn(d, list).slice(0, 6).map(ev => `<span class="${isLong(ev) ? "lg" : ""}" style="background:${color(ev)}"></span>`).join("");
+      html += `<div class="singles ${k < today ? "past" : ""}" data-day="${k}" style="grid-column:${c + 1};grid-row:${L + 2}">${chips}${more}<div class="dots">${dots}</div></div>`;
+    });
+    html += "</div>";
   }
   $("view").innerHTML = html + "</div>";
-  document.querySelectorAll(".day").forEach(el => el.onclick = e => {
-    if (e.target.dataset.uid) return openEvent(e.target.dataset.uid);
-    selDay = el.dataset.day; renderMonth();
-  });
+  $("view").querySelectorAll("[data-uid]").forEach(el => el.onclick = e => { e.stopPropagation(); openEvent(el.dataset.uid); });
+  $("view").querySelectorAll(".cell, .singles, .more").forEach(el => el.onclick = () => { selDay = el.dataset.day; renderMonth(); if (innerWidth > 720) { $("daylist").style.display = "flex"; $("daylist").scrollIntoView({ behavior: "smooth", block: "nearest" }); } });
   renderDayList(list);
 }
 
@@ -305,7 +362,7 @@ function renderDayList(list) {
 
 function card(ev) {
   const d = parseDay(ev.debut), end = parseDay(ev.fin);
-  const when = isLong(ev) ? `<b>${d.getDate()}/${d.getMonth()+1}</b>→ ${end.getDate()}/${end.getMonth()+1}` : `<b>${hm(ev) || "journée"}</b>${JOURS[d.getDay()].slice(0,3)}. ${d.getDate()}`;
+  const when = isLong(ev) ? `<b>${d.getDate()}/${d.getMonth()+1}</b>→ ${end.getDate()}/${end.getMonth()+1}<br><span class="dur">${nbJours(ev)} jours</span>` : `<b>${hm(ev) || "journée"}</b>${JOURS[d.getDay()].slice(0,3)}. ${d.getDate()}`;
   const where = [ev.commune || ev.lieu, ev.distance_km != null ? `${ev.distance_km} km` : ""].filter(Boolean).join(" · ");
   const thumb = ev.image ? `<img class="thumb" src="${esc(ev.image)}" alt="" loading="lazy">` : "";
   return `<div class="card" data-uid="${esc(ev.uid)}"><div class="bar" style="background:${color(ev)}"></div><div class="when">${when}</div>
@@ -598,9 +655,15 @@ $("todayBtn").onclick = () => { cursor = new Date(); selDay = ymd(new Date()); i
 $("vMonth").onclick = () => { view = "month"; render(); };
 $("vList").onclick = () => { view = "list"; render(); };
 $("vMap").onclick = () => { view = "map"; render(); };
-$("q").oninput = e => { query = e.target.value; render(); };
-document.querySelectorAll(".filter").forEach(el => el.onclick = () => {
-  const f = el.dataset.f; quick.has(f) ? quick.delete(f) : quick.add(f); store.set("quick", [...quick]); renderChips(); render(); });
+$("q").oninput = e => { query = e.target.value; renderChips(); render(); };
+document.querySelectorAll(".filter[data-f]").forEach(el => el.onclick = () => {
+  const f = el.dataset.f, other = { unjour: "plusieurs", plusieurs: "unjour" }[f];
+  if (quick.has(f)) quick.delete(f); else { quick.add(f); if (other) quick.delete(other); }
+  store.set("quick", [...quick]); renderChips(); render(); });
+$("resetBtn").onclick = () => {
+  quick.clear(); hidden.clear(); query = ""; $("q").value = "";
+  store.set("quick", []); store.set("hidden", []); renderChips(); render(); toast("Filtres réinitialisés");
+};
 $("settingsBtn").onclick = () => openSettings().catch(err => toast("Réglages indisponibles : " + err));
 $("refresh").onclick = async () => { await fetch("refresh", { method: "POST" }); await waitRefresh(); };
 selDay = ymd(new Date());

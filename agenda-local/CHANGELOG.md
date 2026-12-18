@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.2
+
+- Calendrier du mois : les sorties sur plusieurs jours sont de vraies barres
+  continues d'un jour à l'autre (rangées sur 3 lignes au plus par semaine).
+- Filtres « Un seul jour » et « ▬ Plusieurs jours », durée affichée dans la liste.
+- Bouton « ↺ Réinitialiser » pour remettre tous les filtres à zéro.
+- « + N autres » ouvre la liste du jour ; les concerts de fin de soirée
+  n'apparaissent plus aussi le lendemain.
+
 ## 0.3.1
 
 - Rayon séparé pour les concerts (50 km par défaut) : les salles de Lyon entrent
