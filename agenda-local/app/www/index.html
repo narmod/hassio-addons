@@ -468,7 +468,9 @@ function openEvent(uid) {
       ${ev.billetterie ? `<a class="btn primary" href="${esc(ev.billetterie)}" target="_blank" rel="noopener">🎟️ Billets</a>` : ""}
       <button class="star ${fav ? "on" : ""}" id="favBtn">${fav ? "★ Dans mes favoris" : "☆ Ajouter aux favoris"}</button>
       <a class="btn ${ev.billetterie ? "" : "primary"}" href="event.ics?uid=${encodeURIComponent(ev.uid)}">＋ Ajouter à mon agenda</a>
-      ${mapUrl ? `<a class="btn" href="${mapUrl}" target="_blank" rel="noopener">🗺️ Itinéraire / carte</a>` : ""}
+      ${ev.lat != null ? `<a class="btn" href="https://www.google.com/maps/dir/?api=1&destination=${ev.lat},${ev.lon}" target="_blank" rel="noopener">🚗 Itinéraire</a>
+        <a class="btn" href="https://waze.com/ul?ll=${ev.lat},${ev.lon}&navigate=yes" target="_blank" rel="noopener">Waze</a>` : ""}
+      <button id="shareBtn">📤 Partager</button>
       ${ev.fiche ? `<a class="btn" href="${esc(ev.fiche)}" target="_blank" rel="noopener">Fiche ${esc(ev.source)}</a>` : ""}
       <button id="hideBtn" title="Ne plus afficher cette sortie, ni dans l'app ni dans Home Assistant">🙈 Ne plus afficher</button>
     </div>
@@ -476,6 +478,14 @@ function openEvent(uid) {
   $("overlay").classList.add("open");
   $("closeBtn").onclick = closeModal;
   loadTracks();
+  $("shareBtn").onclick = async () => {
+    const link = ev.billetterie || ev.url || ev.fiche || "";
+    const txt = `${ev.titre}\n${when}\n${[ev.lieu, ev.commune].filter(Boolean).join(", ")}${link ? "\n" + link : ""}`;
+    try {
+      if (navigator.share) await navigator.share({ title: ev.titre, text: txt, url: link || undefined });
+      else { await navigator.clipboard.writeText(txt); toast("Copié : vous pouvez le coller dans un message"); }
+    } catch {}
+  };
   $("favBtn").onclick = async () => {
     const r = await fetch("favoris", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ uid, on: !fav }) });
     if (r.ok) { FAVS = new Set(await r.json()); openEvent(uid); render(); toast(fav ? "Retirée des favoris" : "Ajoutée aux favoris ★"); }
@@ -579,8 +589,9 @@ async function openSettings() {
     <div><label class="t">➕ Autres agendas (.ics)</label>
       <textarea id="ics" placeholder="Une adresse par ligne (https://… ou webcal://…)">${esc((s.ics_urls || []).join("\n"))}</textarea>
       <div class="hint">Agenda d'une association, d'une salle, d'un club… S'il publie un lien iCal, collez-le ici.</div></div>
-    <div><label class="t">🗺️ Carte de Home Assistant</label>
+    <div><label class="t">🏠 Dans Home Assistant</label>
       ${tg("cHa", s.carte_ha, "Afficher les sorties sur les cartes de Home Assistant", "Carte « map » avec la source agenda_local")}
+      ${tg("cConc", s.concerts_dans_ha, "Tous les concerts JamBase dans Home Assistant", "Sinon, seuls les concerts mis en favori ★ vont dans le calendrier, la carte et les annonces de HA (les autres restent dans l'app et dans concerts.ics)")}
       <select id="cJours">${[3,7,14,30,60].map(j => `<option value="${j}" ${+s.carte_ha_jours === j ? "selected" : ""}>Sorties des ${j} prochains jours</option>`).join("")}</select></div>
     <div><label class="t">🙈 Sorties masquées</label>
       <div id="masq">${Object.keys(masq).length ? Object.entries(masq).map(([u,t]) => `<div class="toggle" style="justify-content:space-between"><span>${esc(t)}</span><button data-u="${esc(u)}">Réafficher</button></div>`).join("") : '<div class="hint">Aucune. Utilisez « 🙈 Ne plus afficher » dans la fiche d\'une sortie.</div>'}</div></div>
@@ -623,7 +634,7 @@ async function openSettings() {
       categories_exclues: [...excl], mots_exclus: $("mots").value, sorties_masquees: masq,
       marches_hebdomadaires: $("sMarches").checked, mobilizon: $("sMob").checked, festivals: $("sFest").checked,
       musees_isere: $("sMus").checked, ics_urls: $("ics").value.split(/\s+/).filter(Boolean),
-      carte_ha: $("cHa").checked, carte_ha_jours: +$("cJours").value,
+      carte_ha: $("cHa").checked, carte_ha_jours: +$("cJours").value, concerts_dans_ha: $("cConc").checked,
       ticketmaster: s.ticketmaster_cle ? $("sTm").checked : s.ticketmaster, fiches_artistes: $("sArt").checked,
       jambase: s.jambase_cle ? $("sJb").checked : s.jambase,
     };

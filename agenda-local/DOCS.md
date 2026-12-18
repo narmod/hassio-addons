@@ -57,6 +57,9 @@ Onglet *Configuration* de l'app :
 - **Favoris** partagés par toute la maison, avec leur propre calendrier
   `http://4d5ff05d-agenda-local:8765/favoris.ics` (à brancher aussi dans
   Remote Calendar pour être prévenu avant une sortie choisie).
+- **Concerts** : agenda séparé `http://4d5ff05d-agenda-local:8765/concerts.ics`.
+  Par défaut, seuls les concerts mis en favori vont dans Home Assistant, pour ne
+  pas noyer le calendrier et les annonces sous les soirées des salles de Lyon.
 - **Carte de Home Assistant** : entités `geo_location.sortie_…` (source
   `agenda_local`). Carte du tableau de bord :
 

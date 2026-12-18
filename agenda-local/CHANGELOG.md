@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.3
+
+- Les concerts JamBase/Ticketmaster restent dans l'app et dans `concerts.ics` ;
+  dans Home Assistant (calendrier, capteur, carte, annonces Assist), seuls ceux
+  mis en favori apparaissent, sauf si l'option « Tous les concerts JamBase dans
+  Home Assistant » est cochée dans les Réglages.
+- Fiche : boutons « 🚗 Itinéraire » (Google Maps), « Waze » et « 📤 Partager ».
+
 ## 0.3.2
 
 - Calendrier du mois : les sorties sur plusieurs jours sont de vraies barres

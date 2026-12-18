@@ -728,8 +728,8 @@ def deezer_artist(name: str, title_norm: str | None = None) -> dict:
         if title_norm is not None:
             if len(n) < 4 or (a.get("nb_fan") or 0) < 3000 or not re.search(rf"(^| ){re.escape(n)}( |$)", title_norm):
                 continue
-        elif n != norm_words(name):
-            continue
+        elif n != norm_words(name) or (a.get("nb_fan") or 0) < 500:
+            continue  # homonyme peu connu : risque de confusion
         return {"nom": a.get("name"), "photo": a.get("picture_xl") or a.get("picture_big") or "",
                 "deezer": a.get("link") or "", "deezer_id": a.get("id"), "fans": a.get("nb_fan") or 0}
     return {}
@@ -922,11 +922,12 @@ DEFAULTS = {"rayon_km": 25, "marches_hebdomadaires": False, "jours": 60, "mobili
             "mobilizon_instance": "https://mobilizon.fr", "musees_isere": False, "festivals": True,
             "ics_urls": [], "heure_mise_a_jour": 4, "carte_ha": True, "carte_ha_jours": 14,
             "categories_exclues": [], "mots_exclus": [], "sorties_masquees": {},
-            "ticketmaster": True, "fiches_artistes": True, "jambase": True, "rayon_concerts_km": 50}
+            "ticketmaster": True, "fiches_artistes": True, "jambase": True, "rayon_concerts_km": 50,
+            "concerts_dans_ha": False}
 # Réglages modifiables depuis l'écran « Réglages » de l'app
 SETTING_KEYS = {"rayon_km", "jours", "lieu", "marches_hebdomadaires", "mobilizon", "musees_isere",
                 "festivals", "ics_urls", "carte_ha", "carte_ha_jours", "categories_exclues",
-                "mots_exclus", "sorties_masquees", "ticketmaster", "fiches_artistes", "jambase", "rayon_concerts_km"}
+                "mots_exclus", "sorties_masquees", "ticketmaster", "fiches_artistes", "jambase", "rayon_concerts_km", "concerts_dans_ha"}
 
 
 def read_json(path, default):
@@ -963,7 +964,7 @@ def clean_settings(data: dict) -> dict:
     if "carte_ha_jours" in data:
         out["carte_ha_jours"] = max(1, min(60, int(data["carte_ha_jours"])))
     for k in ("marches_hebdomadaires", "mobilizon", "musees_isere", "festivals", "carte_ha", "ticketmaster",
-              "fiches_artistes", "jambase"):
+              "fiches_artistes", "jambase", "concerts_dans_ha"):
         if k in data:
             out[k] = bool(data[k])
     if "ics_urls" in data:
@@ -1020,7 +1021,16 @@ def shown_events(cfg: dict | None = None) -> list:
     cfg = cfg or load_options()
     with LOCK:
         events = list(STATE["events"])
-    return [e for e in events if not masked_reason(e, cfg)]
+    events = [e for e in events if not masked_reason(e, cfg)]
+    if not cfg.get("concerts_dans_ha", False):
+        # les concerts des grandes salles (JamBase, Ticketmaster) restent dans l'app et dans
+        # concerts.ics ; dans Home Assistant, seulement ceux mis en favori
+        favs = load_favoris()
+        events = [e for e in events if e["source"] not in CONCERT_SOURCES or e["uid"] in favs]
+    return events
+
+
+CONCERT_SOURCES = ("JamBase", "Ticketmaster")
 
 
 def search_communes(q: str) -> list:
@@ -1352,9 +1362,13 @@ def ics_fold(line: str) -> str:
     return "\r\n ".join(parts)
 
 
-def build_ics(only_uid: str | None = None, favoris: bool = False) -> str:
+def build_ics(only_uid: str | None = None, favoris: bool = False, concerts: bool = False) -> str:
     if favoris:
         events = favoris_events()
+    elif concerts:
+        cfg = load_options()
+        with LOCK:
+            events = [e for e in STATE["events"] if e["source"] in CONCERT_SOURCES and not masked_reason(e, cfg)]
     else:
         if only_uid:
             with LOCK:
@@ -1364,7 +1378,7 @@ def build_ics(only_uid: str | None = None, favoris: bool = False) -> str:
         if only_uid and not events:
             events = [e for e in favoris_events() if e["uid"] == only_uid]
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    name = "Mes sorties favorites" if favoris else "Sorties autour de chez moi"
+    name = "Mes sorties favorites" if favoris else "Concerts" if concerts else "Sorties autour de chez moi"
     lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//agenda-local//Home Assistant//FR",
              "CALSCALE:GREGORIAN", f"X-WR-CALNAME:{name}"]
     for ev in events:
@@ -1449,6 +1463,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, fh.read(), "text/html; charset=utf-8")
         elif path == "agenda.ics":
             self._send(200, build_ics(), "text/calendar; charset=utf-8")
+        elif path == "concerts.ics":
+            self._send(200, build_ics(concerts=True), "text/calendar; charset=utf-8")
         elif path == "favoris.ics":
             self._send(200, build_ics(favoris=True), "text/calendar; charset=utf-8")
         elif path == "favoris":
@@ -1468,6 +1484,7 @@ class Handler(BaseHTTPRequestHandler):
                 "datatourisme": bool(cfg.get("datatourisme_api_key")),
                 "ticketmaster_cle": bool(cfg.get("ticketmaster_api_key")),
                 "jambase_cle": bool(cfg.get("jambase_api_key")), "jambase": cfg.get("jambase", True),
+                "concerts_dans_ha": cfg.get("concerts_dans_ha", False),
                 "jambase_appels": jambase_quota() if cfg.get("jambase_api_key") else 0,
                 "ticketmaster": cfg.get("ticketmaster", True), "fiches_artistes": cfg.get("fiches_artistes", True),
                 "mobilizon_instance": cfg.get("mobilizon_instance"),
