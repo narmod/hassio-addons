@@ -1,5 +1,5 @@
 name: Agenda autour de chez moi
-version: "0.1.1"
+version: "0.1.2"
 slug: agenda_local
 description: Manifestations et sorties autour de la maison (DATAtourisme, Mobilizon, agendas .ics libres) en calendrier pour Home Assistant
 url: https://github.com/narmod/hassio-addons/tree/main/agenda-local

@@ -714,7 +714,9 @@ def push_sensor() -> None:
 # --------------------------------------------------------------------------
 
 def ics_escape(s: str) -> str:
-    return (s or "").replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+    s = (s or "").replace("\r\n", "\n").replace("\r", "\n")
+    s = "".join(c for c in s if c == "\n" or c == "\t" or ord(c) >= 32)
+    return s.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
 
 
 def ics_fold(line: str) -> str:

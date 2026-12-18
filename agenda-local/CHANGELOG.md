@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2
+
+- Calendrier .ics : retours chariot et caractères de contrôle des descriptions
+  nettoyés (l'intégration Remote Calendar refusait le flux).
+
 ## 0.1.1
 
 - Lit le jeton Supervisor aussi depuis l'environnement s6 : position de la maison
