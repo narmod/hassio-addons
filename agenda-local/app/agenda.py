@@ -1252,10 +1252,21 @@ def push_sensor() -> None:
     today = dt.datetime.now(TZ).date()
     upcoming = [e for e in events if event_day(e, "fin") >= today]
     week = [e for e in upcoming if event_day(e, "debut") <= today + dt.timedelta(days=7)]
-    light = [{k: e[k] for k in ("titre", "debut", "fin", "journee", "commune", "lieu", "url", "source")}
-             | {"distance_km": e.get("distance_km")} for e in week + [
-                 e for e in upcoming if today + dt.timedelta(days=7) < event_day(e, "debut")
-                 <= today + dt.timedelta(days=14)]][:40]
+    favs = load_favoris()
+
+    def light_event(e: dict) -> dict:
+        return {k: e[k] for k in ("titre", "debut", "fin", "journee", "commune", "lieu", "url", "source")} | {
+            "distance_km": e.get("distance_km"), "uid": e["uid"], "image": e.get("image") or "",
+            "categories": (e.get("categories") or [])[:2], "gratuit": bool(e.get("gratuit")),
+            "favori": e["uid"] in favs, "lien": e.get("billetterie") or e.get("url") or e.get("fiche") or "",
+            "artiste": next((a.get("nom") for a in e.get("artistes") or [] if a.get("nom")), ""),
+        }
+
+    later = [e for e in upcoming if today + dt.timedelta(days=7) < event_day(e, "debut") <= today + dt.timedelta(days=14)]
+    light = [light_event(e) for e in (week + later)[:40]]
+    # les attributs d'état doivent rester sous 16 ko (sinon le recorder ne les garde pas)
+    while light and len(json.dumps(light, ensure_ascii=False).encode()) > 12000:
+        light.pop()
     try:
         ha_api(f"/states/{SENSOR}", data={
             "state": len(week),
@@ -1265,7 +1276,8 @@ def push_sensor() -> None:
                 "unit_of_measurement": "événements",
                 "evenements": light,
                 "total": len(upcoming),
-                "periode": "14 prochains jours (40 au plus)",
+                "periode": f"14 prochains jours ({len(light)} au plus)",
+                "panneau": "/4d5ff05d_agenda_local",
                 "mise_a_jour": updated,
                 "erreurs": errors,
                 "lieu": lieu.get("nom"),

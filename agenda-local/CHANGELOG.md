@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.4
+
+- Capteur : chaque sortie porte aussi son identifiant, sa photo, ses catégories,
+  « gratuit », « favori », le lien billetterie/site et l'artiste (pour la carte
+  `custom:sorties-card`) ; taille des attributs plafonnée à 12 ko ; attribut
+  `panneau` (chemin du panneau Sorties).
+- Les homonymes peu connus sur Deezer ne sont plus pris pour l'artiste.
+
 ## 0.3.3
 
 - Les concerts JamBase/Ticketmaster restent dans l'app et dans `concerts.ics` ;
