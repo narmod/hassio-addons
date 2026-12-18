@@ -583,6 +583,14 @@ def load_options() -> dict:
 def ha_api(path: str, data: dict | None = None):
     token = os.environ.get("SUPERVISOR_TOKEN")
     if not token:
+        # s6-overlay ne transmet pas toujours l'environnement du conteneur au processus
+        try:
+            with open("/run/s6/container_environment/SUPERVISOR_TOKEN", encoding="utf-8") as fh:
+                token = fh.read().strip()
+        except OSError:
+            token = None
+    if not token:
+        log("jeton Supervisor introuvable : pas d'accès à Home Assistant")
         return None
     return http_json(f"http://supervisor/core/api{path}",
                      headers={"Authorization": f"Bearer {token}"}, data=data)

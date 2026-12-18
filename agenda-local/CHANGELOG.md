@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- Lit le jeton Supervisor aussi depuis l'environnement s6 : position de la maison
+  et capteur Home Assistant fonctionnent sans saisir latitude/longitude.
+
 ## 0.1.0
 
 - Première version : DATAtourisme, Mobilizon, musées de l'Isère, agendas .ics ;
