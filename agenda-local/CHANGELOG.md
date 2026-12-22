@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.5
+
+- Carte : les tuiles OpenStreetMap étaient refusées (« Access blocked ») parce que
+  Home Assistant sert ses pages avec `Referrer-Policy: no-referrer`. Les tuiles
+  envoient maintenant l'origine de la page (`strict-origin-when-cross-origin`),
+  comme le demandent les règles d'usage des tuiles OSM.
+
 ## 0.3.4
 
 - Capteur : chaque sortie porte aussi son identifiant, sa photo, ses catégories,

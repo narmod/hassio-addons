@@ -404,7 +404,10 @@ function renderMap() {
   if (!map) {
     $("view").innerHTML = `<div id="map"></div><div class="maphint" id="maphint"></div>`;
     map = L.map("map", { scrollWheelZoom: true });
+    // Home Assistant sert ses pages avec « Referrer-Policy: no-referrer » : sans ce réglage,
+    // les tuiles partent sans Referer et OpenStreetMap les refuse (règles d'usage des tuiles).
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18,
+      referrerPolicy: "strict-origin-when-cross-origin",
       attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }).addTo(map);
     mapLayer = L.layerGroup().addTo(map);
   }
